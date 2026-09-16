@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import android.text.InputType
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.playlistutils.PlaylistUtils
-import eu.kanade.tachiyomi.animeextension.BuildConfig
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -63,6 +62,9 @@ class Mapple :
     private val apiUrl = "https://api.themoviedb.org/3"
     private val subtitleApi = "https://sub.wyzie.io"
 
+    private val tmdbApiKey: String
+        get() = preferences.tmdbApiKeyPref
+
     override val lang = "en"
 
     override val supportsLatest = true
@@ -82,7 +84,7 @@ class Mapple :
             addPathSegment("trending")
             addPathSegment("all")
             addPathSegment("week")
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("language", "en-US")
             addQueryParameter("page", page.toString())
         }.build()
@@ -120,7 +122,7 @@ class Mapple :
         val url = apiUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("discover")
             addPathSegment(mediaType)
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("language", "en-US")
             addQueryParameter("sort_by", "primary_release_date.desc")
             addQueryParameter("page", page.toString())
@@ -162,7 +164,7 @@ class Mapple :
         val url = apiUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("search")
             addPathSegment(mediaType)
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("language", "en-US")
             addQueryParameter("page", page.toString())
             addQueryParameter("query", query)
@@ -197,7 +199,7 @@ class Mapple :
         val url = apiUrl.toHttpUrl().newBuilder().apply {
             addPathSegment("discover")
             addPathSegment(type)
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("sort_by", sortBy)
             addQueryParameter("language", "en-US")
             addQueryParameter("page", page.toString())
@@ -230,7 +232,7 @@ class Mapple :
         val url = apiUrl.toHttpUrl().newBuilder().apply {
             addPathSegment(type)
             addPathSegment(id)
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("append_to_response", "external_ids")
         }.build()
         return GET(url)
@@ -327,7 +329,7 @@ class Mapple :
             addPathSegment(type)
             addPathSegment(id)
             addPathSegment("recommendations")
-            addQueryParameter("api_key", TMDB_API_KEY)
+            addQueryParameter("api_key", tmdbApiKey)
             addQueryParameter("page", "1")
         }.build()
         return GET(url, headers)
@@ -356,7 +358,7 @@ class Mapple :
                         GET(
                             "$apiUrl/tv/${tv.id}/season/${season.seasonNumber}".toHttpUrl()
                                 .newBuilder()
-                                .addQueryParameter("api_key", TMDB_API_KEY)
+                                .addQueryParameter("api_key", tmdbApiKey)
                                 .build(),
                         ),
                     ).awaitSuccess().parseAs<TvSeasonDetailDto>()
@@ -405,15 +407,15 @@ class Mapple :
 
     override fun episodeListParse(response: Response): List<SEpisode> = throw UnsupportedOperationException("Not used")
 
-    private fun buildApiHeaders(): Headers = headers.newBuilder()
-        .add("Content-Type", "application/json")
-        .add("Accept", "*/*")
-        .add("Origin", baseUrl)
-        .add("Referer", "$baseUrl/")
+    private fun buildApiHeaders(activeBaseUrl: String): Headers = headers.newBuilder()
+        .set("Content-Type", "application/json")
+        .set("Accept", "*/*")
+        .set("Origin", activeBaseUrl)
+        .set("Referer", "$activeBaseUrl/")
         .build()
 
-    private fun buildStreamHeaders(): Headers = headers.newBuilder()
-        .add("Referer", "$baseUrl/")
+    private fun buildStreamHeaders(activeBaseUrl: String): Headers = headers.newBuilder()
+        .set("Referer", "$activeBaseUrl/")
         .build()
 
     // ============================ Video Links =============================
@@ -421,28 +423,35 @@ class Mapple :
         val extraDataEncoded = episode.url.substringAfter('#', "")
         val episodeData = json.decodeFromString<EpisodeData>(extraDataEncoded)
 
-        // 1. Tokens
-        val pageUrl = "$baseUrl/watch/${episodeData.type}/${episodeData.tmdbId}"
-        val requestToken = getRequestToken(pageUrl)
-        val playbackToken = getPlaybackToken(episodeData, requestToken)
+        // 1. Tokens. Mirrors periodically go dark/stale (see PREF_DOMAIN_DEFAULT history), so
+        // resolve a working domain first rather than assuming the user's saved preference is
+        // still live. This tries the saved preference first (zero cost if it still works),
+        // then falls back through DOMAIN_FALLBACK_ORDER only if that one fails outright.
+        val (workingBaseUrl, requestToken) = resolveWorkingDomainAndToken(episodeData)
+        val playbackToken = getPlaybackToken(episodeData, requestToken, workingBaseUrl)
 
         // 2. Server priority
         val serversToQuery = resolveServerPriority()
 
-        // 3. Try each hoster until one yields videos
-        val apiHeaders = buildApiHeaders()
-        val streamHeaders = buildStreamHeaders()
+        // 3. Fetch subtitles once, up front, instead of once per hoster attempt.
+        val subtitles = getSubtitles(episodeData)
+
+        // 4. Try each hoster until one yields videos
+        val apiHeaders = buildApiHeaders(workingBaseUrl)
+        val streamHeaders = buildStreamHeaders(workingBaseUrl)
 
         serversToQuery.forEachIndexed { index, hoster ->
             val result = runCatching {
-                fetchFromHoster(hoster, episodeData, requestToken, playbackToken, apiHeaders, streamHeaders)
+                fetchFromHoster(hoster, episodeData, requestToken, playbackToken, apiHeaders, streamHeaders, subtitles, workingBaseUrl)
             }.onFailure { exception ->
                 if (exception is CancellationException) throw exception
-                // Optional: log exception/hoster failure here
+                android.util.Log.e("Mapple", "Hoster '${hoster.name}' failed: ${exception.javaClass.simpleName}: ${exception.message}", exception)
             }.getOrNull()
 
             if (result != null) {
                 return result
+            } else {
+                android.util.Log.e("Mapple", "Hoster '${hoster.name}' returned no videos")
             }
 
             if (index < serversToQuery.lastIndex) {
@@ -450,7 +459,47 @@ class Mapple :
             }
         }
 
+        android.util.Log.e("Mapple", "All ${serversToQuery.size} hosters exhausted, no videos found")
         return emptyList()
+    }
+
+    /**
+     * Tries the user's saved domain preference first (typical case: succeeds immediately,
+     * no extra requests). If fetching the watch page / request token fails outright on that
+     * domain (connection error, non-2xx, or the token marker missing from the page), walks
+     * DOMAIN_FALLBACK_ORDER and returns the first mirror that actually works. This means a
+     * single stale mirror (as happened with the old mapple.uk default) degrades gracefully
+     * instead of silently returning "No videos found" until the user notices and manually
+     * changes the domain preference.
+     */
+    private suspend fun resolveWorkingDomainAndToken(episodeData: EpisodeData): Pair<String, String> {
+        val preferredUrl = baseUrl
+        val candidates = listOf(preferredUrl) + DOMAIN_FALLBACK_ORDER.filter { it != preferredUrl }
+
+        var lastError: Throwable? = null
+        for ((index, candidateUrl) in candidates.withIndex()) {
+            val pageUrl = "$candidateUrl/watch/${episodeData.type}/${episodeData.tmdbId}"
+            val result = runCatching { getRequestToken(pageUrl) }
+
+            val token = result.getOrNull()
+            if (token != null) {
+                if (index > 0) {
+                    android.util.Log.e(
+                        "Mapple",
+                        "Preferred domain '$preferredUrl' failed; using fallback mirror '$candidateUrl' for this request. " +
+                            "Consider updating the 'Preferred Domain' setting.",
+                    )
+                }
+                return candidateUrl to token
+            }
+
+            val exception = result.exceptionOrNull()
+            if (exception is CancellationException) throw exception
+            lastError = exception
+            android.util.Log.e("Mapple", "Domain '$candidateUrl' failed request-token fetch: ${exception?.javaClass?.simpleName}: ${exception?.message}")
+        }
+
+        throw lastError ?: Exception("No working Mapple mirror found among ${candidates.size} candidates")
     }
 
     private fun resolveServerPriority(): List<Hoster> {
@@ -473,6 +522,8 @@ class Mapple :
         playbackToken: String,
         apiHeaders: Headers,
         streamHeaders: Headers,
+        subtitles: List<Track>,
+        activeBaseUrl: String,
     ): List<Video>? {
         // 3a. Encrypt
         val encryptPayload = EncryptRequest(
@@ -486,37 +537,47 @@ class Mapple :
             requestToken = requestToken,
         )
 
-        val encryptResponse = runCatching {
+        val encryptResult = runCatching {
             client.newCall(
                 POST(
-                    "$baseUrl/api/encrypt",
+                    "$activeBaseUrl/api/encrypt",
                     apiHeaders,
                     json.encodeToString(encryptPayload).toRequestBody(JSON_MEDIA_TYPE),
                 ),
             ).awaitSuccess().use { it.parseAs<EncryptResponse>() }
-        }.getOrNull() ?: return null
+        }
+        val encryptResponse = encryptResult.getOrElse { exception ->
+            android.util.Log.e("Mapple", "[${hoster.name}] /api/encrypt failed: ${exception.javaClass.simpleName}: ${exception.message}")
+            return null
+        }
 
         // 3b. Stream-encrypted
         val streamUrl = (
-            baseUrl.toHttpUrl().resolve(encryptResponse.url) ?: return null
+            activeBaseUrl.toHttpUrl().resolve(encryptResponse.url) ?: run {
+                android.util.Log.e("Mapple", "[${hoster.name}] could not resolve encrypt response url: ${encryptResponse.url}")
+                return null
+            }
             ).newBuilder()
             .addQueryParameter("requestToken", requestToken)
             .addQueryParameter("token", playbackToken)
             .build()
 
-        val streamResponse = runCatching {
+        val streamResult = runCatching {
             client.newCall(GET(streamUrl, streamHeaders))
                 .awaitSuccess()
                 .use { it.parseAs<StreamEncryptedResponse>() }
-        }.getOrNull()
+        }
+        val streamResponse = streamResult.getOrElse { exception ->
+            android.util.Log.e("Mapple", "[${hoster.name}] stream-encrypted GET failed: ${exception.javaClass.simpleName}: ${exception.message}")
+            return null
+        }
 
-        if (streamResponse == null || !streamResponse.success || streamResponse.data == null) {
+        if (!streamResponse.success || streamResponse.data == null) {
+            android.util.Log.e("Mapple", "[${hoster.name}] stream-encrypted response unsuccessful or missing data: success=${streamResponse.success}")
             return null
         }
 
         // 3c. Extract HLS + subtitles
-        val subtitles = getSubtitles(episodeData)
-
         return playlistUtils.extractFromHls(
             playlistUrl = streamResponse.data.streamUrl,
             videoNameGen = { quality -> "${hoster.name} - $quality" },
@@ -545,8 +606,11 @@ class Mapple :
             "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
         }
 
+        val apiKey = preferences.wyzieApiKeyPref
+        if (apiKey.isBlank()) return emptyList()
+
         val subUrl = url.toHttpUrl().newBuilder().apply {
-            addQueryParameter("key", WYZIE_API_KEY)
+            addQueryParameter("key", apiKey)
         }.build()
 
         return try {
@@ -570,6 +634,7 @@ class Mapple :
     private suspend fun getPlaybackToken(
         episodeData: EpisodeData,
         requestToken: String,
+        activeBaseUrl: String,
     ): String {
         val initPayload = PlaybackInitRequest(
             mediaId = episodeData.tmdbId.toInt(),
@@ -582,8 +647,8 @@ class Mapple :
             .set("Content-Type", "application/json")
             .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .set("Accept-Language", "en-US,en;q=0.9")
-            .set("Origin", baseUrl)
-            .set("Referer", "$baseUrl/")
+            .set("Origin", activeBaseUrl)
+            .set("Referer", "$activeBaseUrl/")
             .build()
 
         val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -591,7 +656,7 @@ class Mapple :
         // First call: get challenge
         val challengeResponse = client.newCall(
             POST(
-                "$baseUrl/api/playback-init",
+                "$activeBaseUrl/api/playback-init",
                 apiHeaders,
                 customJson.encodeToString(initPayload).toRequestBody(mediaType),
             ),
@@ -620,7 +685,7 @@ class Mapple :
 
         val tokenResponse = client.newCall(
             POST(
-                "$baseUrl/api/playback-init",
+                "$activeBaseUrl/api/playback-init",
                 apiHeaders,
                 customJson.encodeToString(powPayload).toRequestBody(mediaType),
             ),
@@ -689,6 +754,8 @@ class Mapple :
     private val SharedPreferences.qualityPref by preferences.delegate(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)
     private val SharedPreferences.subLangPref by preferences.delegate(PREF_SUB_KEY, PREF_SUB_DEFAULT)
     private val SharedPreferences.subLimitPref by preferences.delegate(PREF_SUB_LIMIT_KEY, PREF_SUB_LIMIT_DEFAULT)
+    private val SharedPreferences.wyzieApiKeyPref by preferences.delegate(PREF_WYZIE_KEY, PREF_WYZIE_DEFAULT)
+    private val SharedPreferences.tmdbApiKeyPref by preferences.delegate(PREF_TMDB_KEY, PREF_TMDB_DEFAULT)
     private val SharedPreferences.serverPref by preferences.delegate(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)
     private val SharedPreferences.hostersPref by preferences.delegate(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)
 
@@ -764,6 +831,46 @@ class Mapple :
             },
         )
 
+        screen.addEditTextPreference(
+            key = PREF_WYZIE_KEY,
+            title = "Wyzie API Key",
+            summary = if (preferences.wyzieApiKeyPref.isBlank()) {
+                "Not set. Subtitles will not load without a key.\nGet one at store.wyzie.io/redeem"
+            } else {
+                "Key is set.\nGet a new one at store.wyzie.io/redeem"
+            },
+            getSummary = {
+                if (it.isBlank()) {
+                    "Not set. Subtitles will not load without a key.\nGet one at store.wyzie.io/redeem"
+                } else {
+                    "Key is set.\nGet a new one at store.wyzie.io/redeem"
+                }
+            },
+            default = PREF_WYZIE_DEFAULT,
+            dialogMessage = "Paste your personal Wyzie subtitle API key.",
+            allowBlank = true,
+        )
+
+        screen.addEditTextPreference(
+            key = PREF_TMDB_KEY,
+            title = "TMDB API Key",
+            summary = if (preferences.tmdbApiKeyPref.isBlank()) {
+                "Not set. Browsing and search will not work without a key.\nGet one at themoviedb.org/settings/api"
+            } else {
+                "Key is set.\nGet a new one at themoviedb.org/settings/api"
+            },
+            getSummary = {
+                if (it.isBlank()) {
+                    "Not set. Browsing and search will not work without a key.\nGet one at themoviedb.org/settings/api"
+                } else {
+                    "Key is set.\nGet a new one at themoviedb.org/settings/api"
+                }
+            },
+            default = PREF_TMDB_DEFAULT,
+            dialogMessage = "Paste your personal TMDB (The Movie Database) API key.",
+            allowBlank = true,
+        )
+
         val hosterNames = HOSTERS.map { it.name }
 
         screen.addListPreference(
@@ -814,18 +921,37 @@ class Mapple :
         private val animeUrlRegex = Regex("""/(tv|movie)/(\d+)""")
 
         private val requestTokenRegex = Regex("""window\.__REQUEST_TOKEN__\s*=\s*"([^"]+)"""")
-        private const val TMDB_API_KEY = BuildConfig.TMDB_API
+        private const val PREF_WYZIE_KEY = "pref_wyzie_api_key"
+        private const val PREF_WYZIE_DEFAULT = ""
 
-        private const val WYZIE_API_KEY = BuildConfig.WYZIE_API
+        private const val PREF_TMDB_KEY = "pref_tmdb_api_key"
+        private const val PREF_TMDB_DEFAULT = ""
 
         private const val PREF_DOMAIN_KEY = "pref_domain"
         private const val TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
         private const val TMDB_POSTER_SIZE = "w500"
         private const val TMDB_BACKDROP_SIZE = "w1280"
-        private const val PREF_DOMAIN_DEFAULT = "https://mapple.uk"
+        private const val PREF_DOMAIN_DEFAULT = "https://mapple.rip"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val DOMAIN_ENTRIES = arrayOf("mapple.uk", "mappl.tv", "mapple.mov")
-        private val DOMAIN_VALUES = arrayOf("https://mapple.uk", "https://mappl.tv", "https://mapple.mov")
+
+        // Full current mirror list confirmed live via the site's own Content-Security-Policy
+        // header (frame-ancestors allowlist) as of 2026-09-09, cross-checked against an
+        // independent domain scan. mapple.uk and mapple.cc are known broken as of this date
+        // and are kept in the list (so existing user preferences don't get silently reset)
+        // but are no longer the default. Listed in the order resolveWorkingDomainAndToken()
+        // tries them as fallbacks (see that function).
+        private val DOMAIN_ENTRIES = arrayOf(
+            "mapple.rip",
+            "mapple.bid",
+            "mapplee.com",
+            "lightflix.app",
+            "mapple.club",
+            "mappletv.uk",
+            "mapple.uk",
+            "mapple.cc",
+        )
+        private val DOMAIN_VALUES = DOMAIN_ENTRIES.map { "https://$it" }.toTypedArray()
+        private val DOMAIN_FALLBACK_ORDER = DOMAIN_VALUES
 
         private const val PREF_LATEST_KEY = "pref_latest"
         private const val PREF_LATEST_DEFAULT = "movie"
@@ -850,7 +976,7 @@ class Mapple :
             Hoster("Hera", "s4"),
             Hoster("Ares", "s24"),
             Hoster("Aphrodite", "s6"),
-            Hoster("Hephastus", "s15"),
+            Hoster("Hephaestus", "s15"),
             Hoster("Demeter", "s7"),
             Hoster("Dionysus", "s8"),
             Hoster("Hestia", "s3"),
@@ -859,15 +985,18 @@ class Mapple :
             Hoster("Nike", "s5"),
             Hoster("Atlas", "s1"),
             Hoster("Prometheus", "s10"),
+            // Confirmed live and working via network capture on 2026-09-07 (source key "s25"),
+            // not present in the site's originally observed hoster list at PR time.
+            Hoster("Hecate", "s25"),
         )
 
-        // First 3: Mapple, Sakura, Pinecone
+        // First 3: Zeus, Athena, Apollo
         private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
 
         private data class Hoster(val name: String, val key: String)
 
         private const val PREF_SERVER_KEY = "preferred_server"
-        private val PREF_SERVER_DEFAULT = HOSTERS.first().name // "Mapple"
+        private val PREF_SERVER_DEFAULT = HOSTERS.first().name // "Zeus"
 
         private const val PREF_HOSTERS_KEY = "hoster_selection"
 

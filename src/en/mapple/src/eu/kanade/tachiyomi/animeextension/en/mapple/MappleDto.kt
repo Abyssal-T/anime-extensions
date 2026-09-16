@@ -203,7 +203,7 @@ data class StreamEncryptedResponse(
 data class StreamData(
     @SerialName("stream_url")
     val streamUrl: String,
-    val title: String,
+    val title: String? = null,
     @SerialName("tmdb_id")
     val tmdbId: String,
     @SerialName("media_type")
