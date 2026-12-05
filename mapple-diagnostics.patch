@@ -1,0 +1,173 @@
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+index 4e408b6..354b8fd 100644
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+@@ -27,7 +27,6 @@ import keiyoushi.utils.getPreferencesLazy
+ import keiyoushi.utils.jsonInstance
+ import keiyoushi.utils.parallelCatchingFlatMap
+ import keiyoushi.utils.parallelMap
+-import keiyoushi.utils.parallelMapNotNull
+ import keiyoushi.utils.parseAs
+ import keiyoushi.utils.toJsonRequestBody
+ import keiyoushi.utils.tryParse
+@@ -144,10 +143,14 @@ abstract class Mapple :
+         if (query.isNotBlank()) {
+             val types = if (preferences.latestPref == "movie") listOf("movie", "tv") else listOf("tv", "movie")
+ 
+-            val pageDtos = types.parallelMapNotNull { mediaType ->
++            val searchResults = types.parallelMap { mediaType ->
+                 runCatching {
+                     client.get(searchAnimeUrl(page, query, mediaType)).parseAs<PageDto<MediaItemDto>>()
+-                }.getOrNull()
++                }
++            }
++            val pageDtos = searchResults.mapNotNull { it.getOrNull() }
++            if (pageDtos.isEmpty()) {
++                searchResults.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+             }
+ 
+             // Combine, sort by popularity, then convert to SAnime
+@@ -343,18 +346,18 @@ abstract class Mapple :
+         }
+     }
+     private fun buildApiHeaders(): Headers = headers.newBuilder()
+-        .add("Content-Type", "application/json")
+-        .add("Accept", "*/*")
+-        .add("Origin", baseUrl)
+-        .add("Referer", "$baseUrl/")
++        .set("Content-Type", "application/json")
++        .set("Accept", "*/*")
++        .set("Origin", baseUrl)
++        .set("Referer", "$baseUrl/")
+         .build()
+ 
+     private fun buildStreamHeaders(): Headers = headers.newBuilder()
+-        .add("Referer", "$baseUrl/")
+-        .add("Origin", baseUrl)
+-        .add("Accept", "*/*")
+-        .add("Accept-Language", "en-US,en;q=0.9")
+-        .add("User-Agent", DEFAULT_USER_AGENT)
++        .set("Referer", "$baseUrl/")
++        .set("Origin", baseUrl)
++        .set("Accept", "*/*")
++        .set("Accept-Language", "en-US,en;q=0.9")
++        .set("User-Agent", DEFAULT_USER_AGENT)
+         .build()
+ 
+     // ============================ Video Links =============================
+@@ -385,28 +388,37 @@ abstract class Mapple :
+             requestToken = data.requestToken,
+         )
+ 
+-        val encryptResponse = runCatching {
++        val encryptResponse = step("encrypt (${data.hosterKey})") {
+             client.post(
+                 "$baseUrl/api/encrypt",
+                 apiHeaders,
+                 encryptPayload.toJsonRequestBody(),
+             ).parseAs<EncryptResponse>()
+-        }.onFailure {
+-            if (it is CancellationException) throw it
+-        }.getOrNull() ?: return null
++        }
+ 
+         val streamRequestUrl = (
+-            baseUrl.toHttpUrl().resolve(encryptResponse.url) ?: return null
++            baseUrl.toHttpUrl().resolve(encryptResponse.url)
++                ?: throw Exception("Mapple [encrypt (${data.hosterKey})]: unusable stream URL in response")
+             ).newBuilder()
+             .addQueryParameter("requestToken", data.requestToken)
+             .addQueryParameter("token", data.playbackToken)
+             .build()
+ 
+-        val streamResponse = runCatching {
++        val streamResponse = step("stream-encrypted (${data.hosterKey})") {
+             client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
+-        }.getOrNull()
++        }
+ 
+-        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
++        return streamResponse.takeIf { it.success && it.data != null }?.data?.streamUrl
++            ?: throw Exception("Mapple [stream-encrypted (${data.hosterKey})]: response contained no stream URL")
++    }
++
++    /** Runs [block] and tags any failure with the name of the step, so errors say where they happened. */
++    private suspend fun <T> step(name: String, block: suspend () -> T): T = try {
++        block()
++    } catch (e: CancellationException) {
++        throw e
++    } catch (e: Exception) {
++        throw Exception("Mapple [$name]: ${e.message ?: e::class.java.simpleName}", e)
+     }
+     private fun extractVideos(
+         hoster: Hoster,
+@@ -512,11 +524,13 @@ abstract class Mapple :
+             .build()
+ 
+         // First call: get challenge
+-        val challengeResponse = client.post(
+-            "$baseUrl/api/playback-init",
+-            apiHeaders,
+-            initPayload.toJsonRequestBody(customJson),
+-        ).parseAs<PlaybackInitResponse>()
++        val challengeResponse = step("playback-init") {
++            client.post(
++                "$baseUrl/api/playback-init",
++                apiHeaders,
++                initPayload.toJsonRequestBody(customJson),
++            ).parseAs<PlaybackInitResponse>()
++        }
+ 
+         if (challengeResponse.success && challengeResponse.token != null) {
+             // No PoW required
+@@ -524,7 +538,7 @@ abstract class Mapple :
+         }
+ 
+         if (!challengeResponse.requiresPow || challengeResponse.pow == null) {
+-            throw Exception("Playback init failed: ${challengeResponse.success}")
++            throw Exception("Mapple [playback-init]: no token and no proof-of-work challenge (success=${challengeResponse.success})")
+         }
+ 
+         // Solve PoW
+@@ -539,14 +553,16 @@ abstract class Mapple :
+             ),
+         )
+ 
+-        val tokenResponse = client.post(
+-            "$baseUrl/api/playback-init",
+-            apiHeaders,
+-            powPayload.toJsonRequestBody(customJson),
+-        ).parseAs<PlaybackInitResponse>()
++        val tokenResponse = step("playback-init (after proof-of-work)") {
++            client.post(
++                "$baseUrl/api/playback-init",
++                apiHeaders,
++                powPayload.toJsonRequestBody(customJson),
++            ).parseAs<PlaybackInitResponse>()
++        }
+ 
+         if (!tokenResponse.success || tokenResponse.token == null) {
+-            throw Exception("Playback init (with PoW) failed")
++            throw Exception("Mapple [playback-init (after proof-of-work)]: no token returned (success=${tokenResponse.success})")
+         }
+ 
+         return tokenResponse.token
+@@ -555,11 +571,13 @@ abstract class Mapple :
+     /**
+      * Calls the /api/request-token API and extracts the requestToken from the token response.
+      */
+-    private suspend fun getRequestToken(): String = client.post(
+-        "$baseUrl/api/request-token",
+-        headers,
+-        "".toJsonRequestBody(),
+-    ).parseAs<RequestTokenResponse>().token
++    private suspend fun getRequestToken(): String = step("request-token") {
++        client.post(
++            "$baseUrl/api/request-token",
++            headers,
++            "".toJsonRequestBody(),
++        ).parseAs<RequestTokenResponse>().token
++    }
+ 
+     private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
+         val digest = MessageDigest.getInstance("SHA-256")
