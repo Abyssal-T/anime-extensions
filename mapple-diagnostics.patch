@@ -1,5 +1,5 @@
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b6..354b8fd 100644
+index 4e408b6..454ee8b 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 @@ -27,7 +27,6 @@ import keiyoushi.utils.getPreferencesLazy
@@ -164,7 +164,7 @@ index 4e408b6..354b8fd 100644
 +    private suspend fun getRequestToken(): String = step("request-token") {
 +        client.post(
 +            "$baseUrl/api/request-token",
-+            headers,
++            buildApiHeaders(),
 +            "".toJsonRequestBody(),
 +        ).parseAs<RequestTokenResponse>().token
 +    }
