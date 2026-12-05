@@ -1,0 +1,51 @@
+# Put this file in your fork at .github/workflows/build-mapple.yml
+# Also upload mapple-fix.patch to the repo root of your fork.
+name: Build Mapple (debug)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Apply patch
+        run: |
+          if git apply --check mapple-fix.patch 2>/dev/null; then
+            git apply mapple-fix.patch
+            echo "Patch applied."
+          else
+            echo "Patch already applied or does not apply cleanly; building current source."
+          fi
+
+      - name: Load only the Mapple module
+        run: sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
+
+      - name: Build APK
+        env:
+          TMDB_API: ${{ secrets.TMDB_API }}
+          WYZIE_API: ${{ secrets.WYZIE_API }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :src:en:mapple:assembleDebug
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find src/en/mapple/build -name '*.apk' -exec cp {} out/mapple-patched.apk \;
+          ls -l out
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapple-patched-apk
+          path: out/mapple-patched.apk
