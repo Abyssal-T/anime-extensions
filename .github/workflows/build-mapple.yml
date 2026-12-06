@@ -1,5 +1,5 @@
 # Put this file in your fork at .github/workflows/build-mapple.yml
-# Also upload mapple-fix.patch to the repo root of your fork.
+# Also upload mapple-turnstile.patch to the repo root of your fork.
 name: Build Mapple (debug)
 
 on:
@@ -21,19 +21,16 @@ jobs:
 
       - name: Apply patch
         run: |
-          if git apply --check mapple-fix.patch 2>/dev/null; then
-            git apply mapple-fix.patch
+          if git apply --check mapple-turnstile.patch 2>/dev/null; then
+            git apply mapple-turnstile.patch
             echo "Patch applied."
-          elif git apply --reverse --check mapple-fix.patch 2>/dev/null; then
+          elif git apply --reverse --check mapple-turnstile.patch 2>/dev/null; then
             echo "Patch was already applied in this checkout."
           else
-            echo "::error::mapple-fix.patch does not apply to this checkout, so the build was stopped (it would have produced the old code)."
-            git apply --check mapple-fix.patch
+            echo "::error::mapple-turnstile.patch does not apply to this checkout, so the build was stopped (it would have produced the old code)."
+            git apply --check mapple-turnstile.patch
             exit 1
           fi
-
-      - name: Confirm diagnostics build is in the source
-        run: grep -rq 'BUILD_TAG = "16.12-diag"' src/en/mapple/src
 
       - name: Load only the Mapple module
         run: sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
@@ -49,11 +46,11 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          find src/en/mapple/build -name '*.apk' -exec cp {} out/mapple-16.12-diag.apk \;
+          find src/en/mapple/build -name '*.apk' -exec cp {} out/mapple-turnstile.apk \;
           ls -l out
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mapple-16.12-diag-apk
-          path: out/mapple-16.12-diag.apk
+          name: mapple-turnstile-apk
+          path: out/mapple-turnstile.apk
