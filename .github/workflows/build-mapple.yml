@@ -1,5 +1,5 @@
 # Put this file in your fork at .github/workflows/build-mapple.yml
-# Also upload mapple-final.patch to the repo root of your fork.
+# Also upload mapple-final2.patch to the repo root of your fork.
 name: Build Mapple (debug)
 
 on:
@@ -21,19 +21,22 @@ jobs:
 
       - name: Apply patch
         run: |
-          if git apply --check mapple-final.patch 2>/dev/null; then
-            git apply mapple-final.patch
+          if git apply --check mapple-final2.patch 2>/dev/null; then
+            git apply mapple-final2.patch
             echo "Patch applied."
-          elif git apply --reverse --check mapple-final.patch 2>/dev/null; then
+          elif git apply --reverse --check mapple-final2.patch 2>/dev/null; then
             echo "Patch was already applied in this checkout."
           else
-            echo "::error::mapple-final.patch does not apply to this checkout, so the build was stopped (it would have produced the old code)."
-            git apply --check mapple-final.patch
+            echo "::error::mapple-final2.patch does not apply to this checkout, so the build was stopped (it would have produced the old code)."
+            git apply --check mapple-final2.patch
             exit 1
           fi
 
-      - name: Confirm this build has the session/Turnstile fix
-        run: grep -rq 'Mapple session build 15-diag4' src/en/mapple/src
+      - name: Confirm this build has the session/Turnstile fix and DASH-aware embeds
+        run: |
+          grep -rq 'api/ui/session' src/en/mapple/src
+          grep -rq 'extractFromDash' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+          grep -rq '"Fast", "https://vidlink.pro/"' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 
       - name: Load only the Mapple module
         run: sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
@@ -49,11 +52,11 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          find src/en/mapple/build -name '*.apk' -exec cp {} out/mapple-15-diag4.apk \;
+          find src/en/mapple/build -name '*.apk' -exec cp {} out/mapple-15.apk \;
           ls -l out
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mapple-15-diag4-apk
-          path: out/mapple-15-diag4.apk
+          name: mapple-15-apk
+          path: out/mapple-15.apk
