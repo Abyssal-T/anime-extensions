@@ -1,21 +1,19 @@
-diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
-index 4148532..089d20e 100644
---- a/src/en/mapple/build.gradle.kts
-+++ b/src/en/mapple/build.gradle.kts
-@@ -6,7 +6,7 @@ plugins {
+diff -ruN a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
+--- a/src/en/mapple/build.gradle.kts	2026-12-07 05:59:24.294674574 +0000
++++ b/src/en/mapple/build.gradle.kts	2026-12-07 05:59:24.296100839 +0000
+@@ -6,7 +6,7 @@
  
  yuzono {
      name = "Mapple"
 -    versionCode = 10
-+    versionCode = 15
++    versionCode = 16
      contentWarning = ContentWarning.MIXED
      libVersion = "16"
  
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
-index 2a27d36..e563924 100644
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
-@@ -190,6 +190,7 @@ class EpisodeDto(
+diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt	2026-12-07 05:59:24.294881498 +0000
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt	2026-12-07 05:59:24.296059811 +0000
+@@ -190,6 +190,7 @@
  @Serializable
  class RequestTokenResponse(
      val token: String,
@@ -23,11 +21,9 @@ index 2a27d36..e563924 100644
  )
  
  @Serializable
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-new file mode 100644
-index 0000000..c2da8c9
---- /dev/null
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt	2026-12-07 05:59:24.296068326 +0000
 @@ -0,0 +1,175 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
@@ -204,11 +200,10 @@ index 0000000..c2da8c9
 +                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
 +    }
 +}
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b6..10b4d04 100644
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-@@ -29,11 +29,14 @@ import keiyoushi.utils.parallelCatchingFlatMap
+diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt	2026-12-07 05:59:24.294900338 +0000
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt	2026-12-07 05:59:24.296076179 +0000
+@@ -29,11 +29,14 @@
  import keiyoushi.utils.parallelMap
  import keiyoushi.utils.parallelMapNotNull
  import keiyoushi.utils.parseAs
@@ -223,7 +218,7 @@ index 4e408b6..10b4d04 100644
  import kotlinx.coroutines.withContext
  import kotlinx.serialization.Serializable
  import kotlinx.serialization.encodeToString
-@@ -71,6 +74,8 @@ abstract class Mapple :
+@@ -71,6 +74,8 @@
  
      private val playlistUtils by lazy { PlaylistUtils(client, headers) }
  
@@ -232,7 +227,7 @@ index 4e408b6..10b4d04 100644
      private val apiKey: String
          get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
  
-@@ -343,10 +348,14 @@ abstract class Mapple :
+@@ -343,10 +348,14 @@
          }
      }
      private fun buildApiHeaders(): Headers = headers.newBuilder()
@@ -251,7 +246,7 @@ index 4e408b6..10b4d04 100644
          .build()
  
      private fun buildStreamHeaders(): Headers = headers.newBuilder()
-@@ -359,6 +368,8 @@ abstract class Mapple :
+@@ -359,6 +368,8 @@
  
      // ============================ Video Links =============================
      override suspend fun getVideoList(hoster: Hoster): List<Video> {
@@ -260,7 +255,25 @@ index 4e408b6..10b4d04 100644
          val data = jsonInstance.decodeFromString<HosterInternalData>(hoster.internalData)
          val apiHeaders = buildApiHeaders()
          val streamHeaders = buildStreamHeaders()
-@@ -425,16 +436,79 @@ abstract class Mapple :
+@@ -393,6 +404,7 @@
+             ).parseAs<EncryptResponse>()
+         }.onFailure {
+             if (it is CancellationException) throw it
++            mappleLog("encrypt failed for ${data.hosterKey}: ${it.message}")
+         }.getOrNull() ?: return null
+ 
+         val streamRequestUrl = (
+@@ -404,6 +416,9 @@
+ 
+         val streamResponse = runCatching {
+             client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
++        }.onFailure {
++            if (it is CancellationException) throw it
++            mappleLog("stream fetch failed for ${data.hosterKey}: ${it.message}")
+         }.getOrNull()
+ 
+         return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
+@@ -425,16 +440,79 @@
          val extraDataEncoded = episode.url.substringAfter('#', "")
          val episodeData = jsonInstance.decodeFromString<EpisodeData>(extraDataEncoded)
  
@@ -291,7 +304,7 @@ index 4e408b6..10b4d04 100644
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
-+            mappleLog("server 1 unavailable: ${e.message}")
++            mappleLog("server 1 unavailable at step [$diagStep]: ${e::class.simpleName}: ${e.message}")
 +            serverOneError = e
 +            emptyList()
 +        }
@@ -348,16 +361,26 @@ index 4e408b6..10b4d04 100644
              )
          }
      }
-@@ -513,7 +587,7 @@ abstract class Mapple :
+@@ -512,8 +590,9 @@
+             .build()
  
          // First call: get challenge
++        diagStep = "POST /api/media-session (challenge)"
          val challengeResponse = client.post(
 -            "$baseUrl/api/playback-init",
 +            "$baseUrl/api/media-session",
              apiHeaders,
              initPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -540,7 +614,7 @@ abstract class Mapple :
+@@ -532,6 +611,7 @@
+         val nonce = solvePow(pow.challenge, pow.difficulty)
+ 
+         // Second call: with solved PoW
++        diagStep = "POST /api/media-session (PoW)"
+         val powPayload = initPayload.copy(
+             pow = PowSolution(
+                 challengeId = pow.challengeId,
+@@ -540,7 +620,7 @@
          )
  
          val tokenResponse = client.post(
@@ -366,7 +389,7 @@ index 4e408b6..10b4d04 100644
              apiHeaders,
              powPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -552,14 +626,59 @@ abstract class Mapple :
+@@ -552,14 +632,68 @@
          return tokenResponse.token
      }
  
@@ -400,30 +423,39 @@ index 4e408b6..10b4d04 100644
 +            }.token
 +    }
 +
++    @Volatile
++    private var diagStep = ""
++
 +    private suspend fun postSession(): Response {
++        diagStep = "POST /api/ui/session"
 +        val sessionHeaders = buildApiHeaders().newBuilder().set("Accept", "application/json").build()
 +        return client.post("$baseUrl/api/ui/session", sessionHeaders, "{}".toJsonBody(), ensureSuccess = false)
 +    }
 +
 +    /** Loads the site once so it sets its session cookie in the shared cookie jar. */
 +    private suspend fun warmUpSiteCookie() {
++        diagStep = "GET site page (warm-up)"
 +        client.get(baseUrl, headers).close()
 +    }
 +
 +    private suspend fun createSession(): RequestTokenResponse {
 +        var response = postSession()
++        mappleLog("session: first call -> HTTP ${response.code}")
 +
 +        // 401 "Site session required": no site cookie yet.
 +        if (response.code == 401) {
 +            response.close()
 +            warmUpSiteCookie()
 +            response = postSession()
++            mappleLog("session: after warm-up -> HTTP ${response.code}")
 +        }
 +        if (response.code == 200) return response.parseAs<RequestTokenResponse>()
 +        response.close()
++        diagStep = "page session (WebView)"
 +
 +        // The site wants its browser check first. Let the real page run it in a WebView.
 +        val page = siteSession.load()
++        mappleLog("session: page session received (token len=${page.token.length})")
 +        return RequestTokenResponse(
 +            token = page.token,
 +            expiresIn = (page.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L),
@@ -432,7 +464,7 @@ index 4e408b6..10b4d04 100644
  
      private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
          val digest = MessageDigest.getInstance("SHA-256")
-@@ -615,7 +734,7 @@ abstract class Mapple :
+@@ -615,7 +749,7 @@
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -441,7 +473,7 @@ index 4e408b6..10b4d04 100644
          val hostToggle = getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)!!
          val invalidHosters = hostToggle.any { it !in hosterNames }
  
-@@ -697,13 +816,11 @@ abstract class Mapple :
+@@ -697,13 +831,11 @@
              onChange = { _, _ -> true },
          )
  
@@ -457,7 +489,7 @@ index 4e408b6..10b4d04 100644
              default = PREF_SERVER_DEFAULT,
              summary = "%s",
          )
-@@ -712,8 +829,8 @@ abstract class Mapple :
+@@ -712,8 +844,8 @@
              key = PREF_HOSTERS_KEY,
              title = "Enable/Disable Hosts",
              summary = "Select which video hosts to show in the episode list",
@@ -468,7 +500,7 @@ index 4e408b6..10b4d04 100644
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -764,36 +881,58 @@ abstract class Mapple :
+@@ -764,36 +896,58 @@
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -548,11 +580,9 @@ index 4e408b6..10b4d04 100644
  
          private val SUB_LANGS = listOf(
              Pair("ar", "Arabic"),
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
-new file mode 100644
-index 0000000..6f06420
---- /dev/null
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
+diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt	2026-12-07 05:59:24.296090019 +0000
 @@ -0,0 +1,144 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
@@ -576,7 +606,7 @@ index 0000000..6f06420
 +import kotlin.coroutines.resume
 +
 +internal fun mappleLog(message: String) {
-+    Log.d("Mapple", message.take(2500))
++    Log.e("MappleDiag", message.take(2500))
 +}
 +
 +class PageSession(val token: String, val expiresAtMs: Long)
