@@ -37,6 +37,7 @@ jobs:
           grep -rq 'api/ui/session' src/en/mapple/src
           grep -rq 'extractFromDash' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
           grep -rq '"Fast", "https://vidlink.pro/"' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+          grep -rq '"Astraeus" to "s28"' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 
       - name: Load only the Mapple module
         run: sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
