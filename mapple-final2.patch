@@ -23,8 +23,189 @@ index 2a27d36..e563924 100644
  )
  
  @Serializable
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+new file mode 100644
+index 0000000..c2da8c9
+--- /dev/null
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+@@ -0,0 +1,175 @@
++package eu.kanade.tachiyomi.animeextension.en.mapple
++
++import android.annotation.SuppressLint
++import android.os.Handler
++import android.os.Looper
++import android.os.SystemClock
++import android.view.MotionEvent
++import android.view.View
++import android.webkit.CookieManager
++import android.webkit.RenderProcessGoneDetail
++import android.webkit.WebResourceError
++import android.webkit.WebResourceRequest
++import android.webkit.WebResourceResponse
++import android.webkit.WebView
++import android.webkit.WebViewClient
++import keiyoushi.utils.applicationContext
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.withTimeoutOrNull
++import okhttp3.HttpUrl.Companion.toHttpUrl
++import java.util.concurrent.CopyOnWriteArrayList
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicReference
++
++class SniffedEmbed(val streamUrl: String, val subtitleUrls: List<String>)
++
++/**
++ * Opens a third-party embed player (the site's Servers 2-6) in a hidden WebView, nudges it to start
++ * playing, and records the first HLS or DASH manifest and any subtitle files the player requests.
++ * Best effort: players that need a real interaction or add extra protection may need a dedicated
++ * extractor instead.
++ */
++class EmbedSniffer(private val siteReferer: String) {
++
++    private val handler = Handler(Looper.getMainLooper())
++
++    suspend fun sniff(embedUrl: String): SniffedEmbed {
++        val result = CompletableDeferred<SniffedEmbed>()
++        val subtitles = CopyOnWriteArrayList<String>()
++        val webViewRef = AtomicReference<WebView?>()
++        val token = Any()
++
++        handler.post {
++            try {
++                webViewRef.set(createWebView(embedUrl, result, subtitles, token))
++            } catch (e: Throwable) {
++                result.completeExceptionally(e)
++            }
++        }
++
++        try {
++            return withTimeoutOrNull(TIMEOUT_MS) { result.await() }
++                ?: throw Exception("No video stream found on the embed page ($embedUrl)")
++        } finally {
++            handler.removeCallbacksAndMessages(token)
++            handler.post {
++                webViewRef.getAndSet(null)?.apply {
++                    stopLoading()
++                    destroy()
++                }
++            }
++        }
++    }
++
++    @SuppressLint("SetJavaScriptEnabled")
++    private fun createWebView(
++        embedUrl: String,
++        result: CompletableDeferred<SniffedEmbed>,
++        subtitles: CopyOnWriteArrayList<String>,
++        token: Any,
++    ): WebView {
++        val webView = WebView(applicationContext)
++        val embedHost = embedUrl.toHttpUrl().host
++        val found = AtomicBoolean(false)
++        val tapsScheduled = AtomicBoolean(false)
++
++        with(webView.settings) {
++            javaScriptEnabled = true
++            domStorageEnabled = true
++            mediaPlaybackRequiresUserGesture = false
++            javaScriptCanOpenWindowsAutomatically = false
++            setSupportMultipleWindows(false)
++        }
++        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
++
++        val metrics = applicationContext.resources.displayMetrics
++        webView.measure(
++            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
++            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
++        )
++        webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
++
++        webView.webViewClient = object : WebViewClient() {
++            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
++                val url = request.url.toString()
++                val lower = url.lowercase()
++                mappleLog("embed request: ${url.take(200)}")
++                when {
++                    SUBTITLE_EXTENSIONS.any { lower.contains(it) } && SUBTITLE_SKIP.none { lower.contains(it) } -> {
++                        if (subtitles.size < MAX_SUBTITLES && url !in subtitles) subtitles.add(url)
++                    }
++                    (lower.contains(".m3u8") || lower.contains(".mpd")) && found.compareAndSet(false, true) -> {
++                        // Give subtitle requests a moment to arrive before answering.
++                        handler.postAtTime(
++                            { result.complete(SniffedEmbed(url, subtitles.toList())) },
++                            token,
++                            SystemClock.uptimeMillis() + SUBTITLE_GRACE_MS,
++                        )
++                    }
++                }
++                return null
++            }
++
++            // Ad redirects away from the player are not wanted.
++            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame && request.url.host != embedHost
++
++            override fun onPageFinished(view: WebView, url: String?) {
++                if (tapsScheduled.compareAndSet(false, true)) scheduleNudges(view, token)
++            }
++
++            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
++                if (request?.isForMainFrame == true) {
++                    result.completeExceptionally(Exception("Embed page failed to load: ${error?.description}"))
++                }
++            }
++
++            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
++                result.completeExceptionally(Exception("Embed WebView process crashed"))
++                return true
++            }
++        }
++
++        webView.loadUrl(embedUrl, mapOf("Referer" to siteReferer))
++        return webView
++    }
++
++    private fun scheduleNudges(webView: WebView, token: Any) {
++        NUDGE_DELAYS_MS.forEach { delay ->
++            handler.postAtTime(
++                {
++                    webView.evaluateJavascript(PLAY_JS, null)
++                    tapCenter(webView)
++                },
++                token,
++                SystemClock.uptimeMillis() + delay,
++            )
++        }
++    }
++
++    private fun tapCenter(webView: WebView) {
++        val x = webView.width / 2f
++        val y = webView.height / 2f
++        val now = SystemClock.uptimeMillis()
++        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
++        val up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0)
++        webView.dispatchTouchEvent(down)
++        webView.dispatchTouchEvent(up)
++        down.recycle()
++        up.recycle()
++    }
++
++    private companion object {
++        const val TIMEOUT_MS = 35_000L
++        const val SUBTITLE_GRACE_MS = 1_500L
++        const val MAX_SUBTITLES = 20
++        val NUDGE_DELAYS_MS = listOf(1_500L, 3_500L, 6_000L, 9_000L, 13_000L, 18_000L)
++        val SUBTITLE_EXTENSIONS = listOf(".vtt", ".srt")
++        val SUBTITLE_SKIP = listOf("thumb", "sprite", "storyboard", "preview")
++
++        const val PLAY_JS =
++            "(function(){try{var v=document.querySelector('video');if(v){v.muted=true;if(v.play)v.play();}" +
++                "['.jw-icon-display','.vjs-big-play-button','.plyr__control--overlaid','.play-button'," +
++                "'[aria-label*=\"lay\" i]','#play','.fp-play'].forEach(function(s){" +
++                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
++    }
++}
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b6..4ef75fe 100644
+index 4e408b6..8c42078 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 @@ -29,11 +29,14 @@ import keiyoushi.utils.parallelCatchingFlatMap
@@ -126,7 +307,10 @@ index 4e408b6..4ef75fe 100644
 +        // Keep the original error visible when nothing else is enabled to fall back on.
 +        val enabled = preferences.hostersPref
 +        if (serverOneError != null && embedHosters.none { it.hosterName in enabled }) throw serverOneError
-+
+ 
+-        return HOSTERS.map { hosterEntry ->
+-            val internalData = jsonInstance.encodeToString(
+-                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
 +        return serverOne + embedHosters
 +    }
 +
@@ -140,10 +324,7 @@ index 4e408b6..4ef75fe 100644
 +        val embedUrl = hoster.internalData.removePrefix(EMBED_PREFIX)
 +        val sniffed = embedSniffer.sniff(embedUrl)
 +        mappleLog("embed ${hoster.hosterName}: stream=${sniffed.streamUrl.take(200)} subs=${sniffed.subtitleUrls.size}")
- 
--        return HOSTERS.map { hosterEntry ->
--            val internalData = jsonInstance.encodeToString(
--                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
++
 +        val origin = embedUrl.toHttpUrl().let { "${it.scheme}://${it.host}" }
 +        val streamHeaders = headers.newBuilder()
 +            .set("Referer", "$origin/")
@@ -295,7 +476,7 @@ index 4e408b6..4ef75fe 100644
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -764,30 +880,56 @@ abstract class Mapple :
+@@ -764,36 +880,58 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -303,6 +484,7 @@ index 4e408b6..4ef75fe 100644
          private const val DEFAULT_USER_AGENT =
              "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36"
 -        private class HosterEntry(val name: String, val key: String)
++
 +        // Server 1 = Mapple's own player (4k/1080p). Its sources carry Greek names.
 +        private class HosterEntry(val name: String, val key: String) {
 +            val label: String get() = name.replaceFirst("Server 1 - ", "Server 1 (Mapple 4k/1080p) - ")
@@ -330,21 +512,15 @@ index 4e408b6..4ef75fe 100644
 +            "Zeus" to "mapple",
 +            "Poseidon" to "s25",
 +            "Athena" to "s2",
++            "Astraeus" to "s28",
++            "Prometheus" to "s10",
 +            "Apollo" to "s19",
-+            "Artemis" to "s13",
-+            "Hermes" to "s26",
 +            "Hera" to "s4",
-+            "Ares" to "s24",
++            "Persephone" to "s12",
 +            "Aphrodite" to "s6",
-+            "Hephaestus" to "s15",
 +            "Demeter" to "s7",
 +            "Dionysus" to "s8",
-+            "Hestia" to "s3",
-+            "Hades" to "s16",
-+            "Persephone" to "s12",
-+            "Nike" to "s5",
-+            "Atlas" to "s1",
-+            "Prometheus" to "s10",
++            "Ares" to "s16",
 +        ).map { (god, key) -> HosterEntry("Server 1 - $god", key) }
 +
 +        // Servers 2-6 = the site's third-party embed players, with the site's own descriptions.
@@ -363,196 +539,23 @@ index 4e408b6..4ef75fe 100644
 +            EmbedServer(6, "Multi-audio", "https://vixsrc.to/"),
          )
  
+-        private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
 +        private const val EMBED_PREFIX = "embed|"
 +
 +        private val ALL_HOSTER_NAMES = HOSTERS.map { it.name } + EMBED_SERVERS.map { it.name }
 +        private val ALL_HOSTER_LABELS = HOSTERS.map { it.label } + EMBED_SERVERS.map { it.name }
 +
-         private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
++        // Servers 2-6 are the fallback when Server 1's browser check blocks the app, so they start enabled.
++        private val DEFAULT_ENABLED_HOSTERS = (HOSTERS.take(3).map { it.name } + EMBED_SERVERS.map { it.name }).toSet()
  
          private const val PREF_SERVER_KEY = "preferred_server_v1"
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-new file mode 100644
-index 0000000..9a3e819
---- /dev/null
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,176 @@
-+package eu.kanade.tachiyomi.animeextension.en.mapple
-+
-+import android.annotation.SuppressLint
-+import android.os.Handler
-+import android.os.Looper
-+import android.os.SystemClock
-+import android.view.MotionEvent
-+import android.view.View
-+import android.webkit.CookieManager
-+import android.webkit.RenderProcessGoneDetail
-+import android.webkit.WebResourceError
-+import android.webkit.WebResourceRequest
-+import android.webkit.WebResourceResponse
-+import android.webkit.WebView
-+import android.webkit.WebViewClient
-+import keiyoushi.utils.applicationContext
-+import kotlinx.coroutines.CompletableDeferred
-+import kotlinx.coroutines.withTimeoutOrNull
-+import okhttp3.HttpUrl.Companion.toHttpUrl
-+import java.util.concurrent.CopyOnWriteArrayList
-+import java.util.concurrent.atomic.AtomicBoolean
-+import java.util.concurrent.atomic.AtomicReference
-+
-+class SniffedEmbed(val streamUrl: String, val subtitleUrls: List<String>)
-+
-+/**
-+ * Opens a third-party embed player (the site's Servers 2-6) in a hidden WebView, nudges it to start
-+ * playing, and records the first HLS or DASH manifest and any subtitle files the player requests.
-+ * Best effort: players that need a real interaction or add extra protection may need a dedicated
-+ * extractor instead.
-+ */
-+class EmbedSniffer(private val siteReferer: String) {
-+
-+    private val handler = Handler(Looper.getMainLooper())
-+
-+    suspend fun sniff(embedUrl: String): SniffedEmbed {
-+        val result = CompletableDeferred<SniffedEmbed>()
-+        val subtitles = CopyOnWriteArrayList<String>()
-+        val webViewRef = AtomicReference<WebView?>()
-+        val token = Any()
-+
-+        handler.post {
-+            try {
-+                webViewRef.set(createWebView(embedUrl, result, subtitles, token))
-+            } catch (e: Throwable) {
-+                result.completeExceptionally(e)
-+            }
-+        }
-+
-+        try {
-+            return withTimeoutOrNull(TIMEOUT_MS) { result.await() }
-+                ?: throw Exception("No video stream found on the embed page ($embedUrl)")
-+        } finally {
-+            handler.removeCallbacksAndMessages(token)
-+            handler.post {
-+                webViewRef.getAndSet(null)?.apply {
-+                    stopLoading()
-+                    destroy()
-+                }
-+            }
-+        }
-+    }
-+
-+    @SuppressLint("SetJavaScriptEnabled")
-+    private fun createWebView(
-+        embedUrl: String,
-+        result: CompletableDeferred<SniffedEmbed>,
-+        subtitles: CopyOnWriteArrayList<String>,
-+        token: Any,
-+    ): WebView {
-+        val webView = WebView(applicationContext)
-+        val embedHost = embedUrl.toHttpUrl().host
-+        val found = AtomicBoolean(false)
-+        val tapsScheduled = AtomicBoolean(false)
-+
-+        with(webView.settings) {
-+            javaScriptEnabled = true
-+            domStorageEnabled = true
-+            mediaPlaybackRequiresUserGesture = false
-+            javaScriptCanOpenWindowsAutomatically = false
-+            setSupportMultipleWindows(false)
-+        }
-+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-+
-+        val metrics = applicationContext.resources.displayMetrics
-+        webView.measure(
-+            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
-+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
-+        )
-+        webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
-+
-+        webView.webViewClient = object : WebViewClient() {
-+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-+                val url = request.url.toString()
-+                val lower = url.lowercase()
-+                mappleLog("embed request: ${url.take(200)}")
-+                when {
-+                    SUBTITLE_EXTENSIONS.any { lower.contains(it) } && SUBTITLE_SKIP.none { lower.contains(it) } -> {
-+                        if (subtitles.size < MAX_SUBTITLES && url !in subtitles) subtitles.add(url)
-+                    }
-+                    (lower.contains(".m3u8") || lower.contains(".mpd")) && found.compareAndSet(false, true) -> {
-+                        // Give subtitle requests a moment to arrive before answering.
-+                        handler.postAtTime(
-+                            { result.complete(SniffedEmbed(url, subtitles.toList())) },
-+                            token,
-+                            SystemClock.uptimeMillis() + SUBTITLE_GRACE_MS,
-+                        )
-+                    }
-+                }
-+                return null
-+            }
-+
-+            // Ad redirects away from the player are not wanted.
-+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-+                request.isForMainFrame && request.url.host != embedHost
-+
-+            override fun onPageFinished(view: WebView, url: String?) {
-+                if (tapsScheduled.compareAndSet(false, true)) scheduleNudges(view, token)
-+            }
-+
-+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-+                if (request?.isForMainFrame == true) {
-+                    result.completeExceptionally(Exception("Embed page failed to load: ${error?.description}"))
-+                }
-+            }
-+
-+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-+                result.completeExceptionally(Exception("Embed WebView process crashed"))
-+                return true
-+            }
-+        }
-+
-+        webView.loadUrl(embedUrl, mapOf("Referer" to siteReferer))
-+        return webView
-+    }
-+
-+    private fun scheduleNudges(webView: WebView, token: Any) {
-+        NUDGE_DELAYS_MS.forEach { delay ->
-+            handler.postAtTime(
-+                {
-+                    webView.evaluateJavascript(PLAY_JS, null)
-+                    tapCenter(webView)
-+                },
-+                token,
-+                SystemClock.uptimeMillis() + delay,
-+            )
-+        }
-+    }
-+
-+    private fun tapCenter(webView: WebView) {
-+        val x = webView.width / 2f
-+        val y = webView.height / 2f
-+        val now = SystemClock.uptimeMillis()
-+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-+        val up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0)
-+        webView.dispatchTouchEvent(down)
-+        webView.dispatchTouchEvent(up)
-+        down.recycle()
-+        up.recycle()
-+    }
-+
-+    private companion object {
-+        const val TIMEOUT_MS = 35_000L
-+        const val SUBTITLE_GRACE_MS = 1_500L
-+        const val MAX_SUBTITLES = 20
-+        val NUDGE_DELAYS_MS = listOf(1_500L, 3_500L, 6_000L, 9_000L, 13_000L, 18_000L)
-+        val SUBTITLE_EXTENSIONS = listOf(".vtt", ".srt")
-+        val SUBTITLE_SKIP = listOf("thumb", "sprite", "storyboard", "preview")
-+
-+        const val PLAY_JS =
-+            "(function(){try{var v=document.querySelector('video');if(v){v.muted=true;if(v.play)v.play();}" +
-+                "['.jw-icon-display','.vjs-big-play-button','.plyr__control--overlaid','.play-button'," +
-+                "'[aria-label*=\"lay\" i]','#play','.fp-play'].forEach(function(s){" +
-+                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
-+    }
-+}
+         private val PREF_SERVER_DEFAULT = HOSTERS.first().name
+ 
+-        private const val PREF_HOSTERS_KEY = "hoster_selection"
++        private const val PREF_HOSTERS_KEY = "hoster_selection_v2"
+ 
+         private val SUB_LANGS = listOf(
+             Pair("ar", "Arabic"),
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 new file mode 100644
 index 0000000..6f06420
