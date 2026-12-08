@@ -1,5 +1,5 @@
 diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
-index 4148532bd6f5bc500f547aaba7511afc8a2f151a..4f0422cca3522c55414ca7388287aed5be65e045 100644
+index 4148532..4f0422c 100644
 --- a/src/en/mapple/build.gradle.kts
 +++ b/src/en/mapple/build.gradle.kts
 @@ -6,7 +6,7 @@ plugins {
@@ -12,7 +12,7 @@ index 4148532bd6f5bc500f547aaba7511afc8a2f151a..4f0422cca3522c55414ca7388287aed5
      libVersion = "16"
  
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
-index 2a27d36cd2411aa40bbff1cc42d573d3eff6d2d8..e563924d799beb038ac338476f3d0564d4104812 100644
+index 2a27d36..e563924 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 @@ -190,6 +190,7 @@ class EpisodeDto(
@@ -25,10 +25,10 @@ index 2a27d36cd2411aa40bbff1cc42d573d3eff6d2d8..e563924d799beb038ac338476f3d0564
  @Serializable
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..01314ae5748f877bc604f2815f28358b3c51d259
+index 0000000..9bf5f2e
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,256 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -50,8 +50,6 @@ index 0000000000000000000000000000000000000000..01314ae5748f877bc604f2815f28358b
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
-+import kotlinx.coroutines.sync.Mutex
-+import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -71,11 +69,7 @@ index 0000000000000000000000000000000000000000..01314ae5748f877bc604f2815f28358b
 +class EmbedSniffer(private val siteReferer: String) {
 +
 +    private val handler = Handler(Looper.getMainLooper())
-+    private val sniffMutex = Mutex()
-+
-+    suspend fun sniff(embedUrl: String): SniffedEmbed = sniffMutex.withLock {
-+        sniffLocked(embedUrl)
-+    }
++    suspend fun sniff(embedUrl: String): SniffedEmbed = sniffLocked(embedUrl)
 +
 +    private suspend fun sniffLocked(embedUrl: String): SniffedEmbed {
 +        val result = CompletableDeferred<SniffedEmbed>()
@@ -292,7 +286,7 @@ index 0000000000000000000000000000000000000000..01314ae5748f877bc604f2815f28358b
 +    }
 +}
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a8b550aa1 100644
+index 4e408b6..d1f880b 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 @@ -29,11 +29,15 @@ import keiyoushi.utils.parallelCatchingFlatMap
@@ -440,7 +434,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
          }.getOrNull()
  
          return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
-@@ -425,45 +494,110 @@ abstract class Mapple :
+@@ -425,45 +494,142 @@ abstract class Mapple :
          val extraDataEncoded = episode.url.substringAfter('#', "")
          val episodeData = jsonInstance.decodeFromString<EpisodeData>(extraDataEncoded)
  
@@ -458,8 +452,8 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
 -                internalData = internalData,
 +                hosterName = server.name,
 +                internalData = EMBED_PREFIX + embedUrl(server.baseUrl, episodeData),
-             )
-         }
++            )
++        }
 +
 +        // Server 1: Mapple's own player (the Greek-named sources). Needs the session token.
 +        var serverOneError: Exception? = null
@@ -483,11 +477,44 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
 +            emptyList()
 +        }
 +
-+        // Keep the original error visible when nothing else is enabled to fall back on.
++        // Resolve all enabled servers before returning. A populated videoList makes each
++        // server immediately expandable in Anikku instead of showing "Tap to load videos".
 +        val enabled = preferences.hostersPref
 +        if (serverOneError != null && embedHosters.none { it.hosterName in enabled }) throw serverOneError
 +
-+        return serverOne + embedHosters
++        val hostersToResolve = (serverOne + embedHosters)
++            .filter { it.hosterName in enabled }
++            .sortedWith(
++                compareBy<Hoster> { if (it.hosterName == preferences.serverPref) 0 else 1 }
++                    .thenBy { serverNumber(it.hosterName) },
+             )
++
++        val resolvedHosters = hostersToResolve.parallelMapNotNull { hoster ->
++            try {
++                currentCoroutineContext().ensureActive()
++                val videos = getVideoList(hoster).sortVideos()
++                if (videos.isEmpty()) {
++                    mappleLog("hoster: no videos server=${hoster.hosterName}; omitting")
++                    null
++                } else {
++                    Hoster(
++                        hosterUrl = hoster.hosterUrl,
++                        hosterName = hoster.hosterName,
++                        videoList = videos,
++                        internalData = hoster.internalData,
++                        lazy = false,
++                    )
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                mappleLog("hoster: resolve failed server=${hoster.hosterName} type=${e::class.simpleName} message=${diagnosticError(e.message)}")
++                null
++            }
+         }
++
++        if (resolvedHosters.isEmpty() && serverOneError != null) throw serverOneError
++        return resolvedHosters
      }
  
 -    override fun List<Hoster>.sortHosters(): List<Hoster> {
@@ -545,8 +572,8 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
 +        val preferredServer = preferences.serverPref
 +        // Server 1 is preferred, then 2, 3 ... 6. The chosen host is first within its tier.
 +        return enabled.sortedWith(
-+            compareBy<Hoster> { serverNumber(it.hosterName) }
-+                .thenByDescending { it.hosterName == preferredServer },
++            compareByDescending<Hoster> { it.hosterName == preferredServer }
++                .thenBy { serverNumber(it.hosterName) },
 +        )
 +    }
 +
@@ -562,7 +589,6 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
 -                .thenByDescending { video -> qualityValues.indexOfFirst { video.videoTitle.contains(it) } },
 +            compareByDescending<Video> { quality == "auto" || videoResolution(it) == quality.toIntOrNull() }
 +                .thenByDescending { videoResolution(it) ?: 0 }
-+                .thenBy { serverNumber(it.videoTitle) }
 +                .thenByDescending { it.videoTitle.contains(preferredServer, ignoreCase = true) },
          )
      }
@@ -574,7 +600,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
      private suspend fun getSubtitles(data: EpisodeData): List<Track> {
          val url = if (data.type == "movie") {
              "$subtitleApi/search?id=${data.tmdbId}"
-@@ -512,8 +646,9 @@ abstract class Mapple :
+@@ -512,8 +678,9 @@ abstract class Mapple :
              .build()
  
          // First call: get challenge
@@ -585,7 +611,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
              apiHeaders,
              initPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -532,6 +667,7 @@ abstract class Mapple :
+@@ -532,6 +699,7 @@ abstract class Mapple :
          val nonce = solvePow(pow.challenge, pow.difficulty)
  
          // Second call: with solved PoW
@@ -593,7 +619,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
          val powPayload = initPayload.copy(
              pow = PowSolution(
                  challengeId = pow.challengeId,
-@@ -540,7 +676,7 @@ abstract class Mapple :
+@@ -540,7 +708,7 @@ abstract class Mapple :
          )
  
          val tokenResponse = client.post(
@@ -602,7 +628,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
              apiHeaders,
              powPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -552,14 +688,68 @@ abstract class Mapple :
+@@ -552,14 +720,68 @@ abstract class Mapple :
          return tokenResponse.token
      }
  
@@ -677,7 +703,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
  
      private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
          val digest = MessageDigest.getInstance("SHA-256")
-@@ -615,7 +805,7 @@ abstract class Mapple :
+@@ -615,7 +837,7 @@ abstract class Mapple :
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -686,7 +712,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
          val hostToggle = getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)!!
          val invalidHosters = hostToggle.any { it !in hosterNames }
  
-@@ -697,13 +887,11 @@ abstract class Mapple :
+@@ -697,13 +919,11 @@ abstract class Mapple :
              onChange = { _, _ -> true },
          )
  
@@ -702,7 +728,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
              default = PREF_SERVER_DEFAULT,
              summary = "%s",
          )
-@@ -712,8 +900,8 @@ abstract class Mapple :
+@@ -712,8 +932,8 @@ abstract class Mapple :
              key = PREF_HOSTERS_KEY,
              title = "Enable/Disable Hosts",
              summary = "Select which video hosts to show in the episode list",
@@ -713,7 +739,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -750,9 +938,11 @@ abstract class Mapple :
+@@ -750,9 +970,11 @@ abstract class Mapple :
          private const val PREF_LATEST_DEFAULT = "movie"
  
          private const val PREF_QUALITY_KEY = "pref_quality"
@@ -728,7 +754,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
  
          private const val PREF_SUB_KEY = "pref_sub"
          private const val PREF_SUB_DEFAULT = "en"
-@@ -764,36 +954,58 @@ abstract class Mapple :
+@@ -764,36 +986,58 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -810,7 +836,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..f39fdcd847a729e05fbb1eb3ae4a0a6a
              Pair("ar", "Arabic"),
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8e85c74df31227f522e25541d2a502b361cc30e2
+index 0000000..8e85c74
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 @@ -0,0 +1,185 @@
