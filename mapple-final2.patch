@@ -28,7 +28,7 @@ new file mode 100644
 index 0000000..4a348be
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,283 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -70,6 +70,7 @@ index 0000000..4a348be
 +class EmbedSniffer(private val siteReferer: String) {
 +
 +    private val handler = Handler(Looper.getMainLooper())
++
 +    // Only one hidden embed WebView may resolve at a time. This prevents overlapping resolver
 +    // instances from racing each other; actual player teardown remains the host app's job.
 +    private val sniffMutex = Mutex()
@@ -276,12 +277,10 @@ index 0000000..4a348be
 +        up.recycle()
 +    }
 +
-+    private fun sameSite(host: String?, embedHost: String): Boolean =
-+        host != null && host.split('.').takeLast(2) == embedHost.split('.').takeLast(2)
++    private fun sameSite(host: String?, embedHost: String): Boolean = host != null && host.split('.').takeLast(2) == embedHost.split('.').takeLast(2)
 +
-+    private fun isTrustedHostAlias(sourceHost: String, targetHost: String): Boolean =
-+        (sourceHost == "www.vidfast.pro" || sourceHost == "vidfast.pro" || sourceHost == "vidfast.vc") &&
-+            (targetHost == "www.vidfast.pro" || targetHost == "vidfast.pro" || targetHost == "vidfast.vc")
++    private fun isTrustedHostAlias(sourceHost: String, targetHost: String): Boolean = (sourceHost == "www.vidfast.pro" || sourceHost == "vidfast.pro" || sourceHost == "vidfast.vc") &&
++        (targetHost == "www.vidfast.pro" || targetHost == "vidfast.pro" || targetHost == "vidfast.vc")
 +
 +    private class EmbedDiagnostics {
 +        val requestCount = java.util.concurrent.atomic.AtomicInteger(0)
