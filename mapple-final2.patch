@@ -776,7 +776,7 @@ new file mode 100644
 index 0000000..00e2b59
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,189 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -812,8 +812,7 @@ index 0000000..00e2b59
 +    }.getOrElse { "<invalid-url>" }
 +}
 +
-+internal fun diagnosticError(message: String?): String =
-+    message.orEmpty().replace(Regex("https?://[^\\s]+")) { diagnosticUrl(it.value) }.take(500)
++internal fun diagnosticError(message: String?): String = message.orEmpty().replace(Regex("https?://[^\\s]+")) { diagnosticUrl(it.value) }.take(500)
 +
 +class PageSession(val token: String, val expiresAtMs: Long)
 +
