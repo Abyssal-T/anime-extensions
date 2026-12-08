@@ -1,19 +1,21 @@
-diff -ruN a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
---- a/src/en/mapple/build.gradle.kts	2026-12-07 05:59:24.294674574 +0000
-+++ b/src/en/mapple/build.gradle.kts	2026-12-07 05:59:24.296100839 +0000
-@@ -6,7 +6,7 @@
+diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
+index 4148532..ee267b3 100644
+--- a/src/en/mapple/build.gradle.kts
++++ b/src/en/mapple/build.gradle.kts
+@@ -6,7 +6,7 @@ plugins {
  
  yuzono {
      name = "Mapple"
 -    versionCode = 10
-+    versionCode = 16
++    versionCode = 17
      contentWarning = ContentWarning.MIXED
      libVersion = "16"
  
-diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt	2026-12-07 05:59:24.294881498 +0000
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt	2026-12-07 05:59:24.296059811 +0000
-@@ -190,6 +190,7 @@
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
+index 2a27d36..e563924 100644
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
+@@ -190,6 +190,7 @@ class EpisodeDto(
  @Serializable
  class RequestTokenResponse(
      val token: String,
@@ -21,10 +23,12 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.k
  )
  
  @Serializable
-diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt	2026-12-07 05:59:24.296068326 +0000
-@@ -0,0 +1,175 @@
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+new file mode 100644
+index 0000000..c72949c
+--- /dev/null
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+@@ -0,0 +1,199 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -76,7 +80,10 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embed
 +
 +        try {
 +            return withTimeoutOrNull(TIMEOUT_MS) { result.await() }
-+                ?: throw Exception("No video stream found on the embed page ($embedUrl)")
++                ?: run {
++                    mappleLog("embed timeout, no stream found: $embedUrl")
++                    throw Exception("No video stream found on the embed page ($embedUrl)")
++                }
 +        } finally {
 +            handler.removeCallbacksAndMessages(token)
 +            handler.post {
@@ -120,12 +127,12 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embed
 +            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
 +                val url = request.url.toString()
 +                val lower = url.lowercase()
-+                mappleLog("embed request: ${url.take(200)}")
++                if (!NOISE.containsMatchIn(lower.substringBefore('?'))) mappleLog("embed request: ${url.take(200)}")
 +                when {
 +                    SUBTITLE_EXTENSIONS.any { lower.contains(it) } && SUBTITLE_SKIP.none { lower.contains(it) } -> {
 +                        if (subtitles.size < MAX_SUBTITLES && url !in subtitles) subtitles.add(url)
 +                    }
-+                    (lower.contains(".m3u8") || lower.contains(".mpd")) && found.compareAndSet(false, true) -> {
++                    isStreamUrl(lower) && found.compareAndSet(false, true) -> {
 +                        // Give subtitle requests a moment to arrive before answering.
 +                        handler.postAtTime(
 +                            { result.complete(SniffedEmbed(url, subtitles.toList())) },
@@ -138,9 +145,21 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embed
 +            }
 +
 +            // Ad redirects away from the player are not wanted.
-+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame && request.url.host != embedHost
++            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
++                if (!request.isForMainFrame) return false
++                val allowed = sameSite(request.url.host, embedHost)
++                if (!allowed) mappleLog("embed blocked navigation to ${request.url.toString().take(160)}")
++                return !allowed
++            }
++
++            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
++                if (request?.isForMainFrame == true) {
++                    mappleLog("embed page HTTP ${errorResponse?.statusCode} for ${request.url.toString().take(160)}")
++                }
++            }
 +
 +            override fun onPageFinished(view: WebView, url: String?) {
++                mappleLog("embed page finished: ${url?.take(160)}")
 +                if (tapsScheduled.compareAndSet(false, true)) scheduleNudges(view, token)
 +            }
 +
@@ -185,7 +204,16 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embed
 +        up.recycle()
 +    }
 +
++    private fun sameSite(host: String?, embedHost: String): Boolean = host != null && host.split('.').takeLast(2) == embedHost.split('.').takeLast(2)
++
 +    private companion object {
++        val NOISE = Regex("""\.(js|css|woff2?|ttf|otf|png|jpe?g|gif|webp|svg|ico|ts|m4s|map)$""")
++
++        // vixsrc.to serves its HLS master playlist from /playlist/<id>?token=... (no .m3u8 in the
++        // URL); its variant playlists carry a type= parameter.
++        fun isStreamUrl(lower: String): Boolean = lower.contains(".m3u8") || lower.contains(".mpd") ||
++            (lower.contains("/playlist/") && !lower.contains("type="))
++
 +        const val TIMEOUT_MS = 35_000L
 +        const val SUBTITLE_GRACE_MS = 1_500L
 +        const val MAX_SUBTITLES = 20
@@ -200,10 +228,11 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embed
 +                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
 +    }
 +}
-diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt	2026-12-07 05:59:24.294900338 +0000
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt	2026-12-07 05:59:24.296076179 +0000
-@@ -29,11 +29,14 @@
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+index 4e408b6..a4c2842 100644
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+@@ -29,11 +29,14 @@ import keiyoushi.utils.parallelCatchingFlatMap
  import keiyoushi.utils.parallelMap
  import keiyoushi.utils.parallelMapNotNull
  import keiyoushi.utils.parseAs
@@ -218,7 +247,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
  import kotlinx.coroutines.withContext
  import kotlinx.serialization.Serializable
  import kotlinx.serialization.encodeToString
-@@ -71,6 +74,8 @@
+@@ -71,6 +74,8 @@ abstract class Mapple :
  
      private val playlistUtils by lazy { PlaylistUtils(client, headers) }
  
@@ -227,7 +256,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
      private val apiKey: String
          get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
  
-@@ -343,10 +348,14 @@
+@@ -343,10 +348,14 @@ abstract class Mapple :
          }
      }
      private fun buildApiHeaders(): Headers = headers.newBuilder()
@@ -246,7 +275,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          .build()
  
      private fun buildStreamHeaders(): Headers = headers.newBuilder()
-@@ -359,6 +368,8 @@
+@@ -359,6 +368,8 @@ abstract class Mapple :
  
      // ============================ Video Links =============================
      override suspend fun getVideoList(hoster: Hoster): List<Video> {
@@ -255,7 +284,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          val data = jsonInstance.decodeFromString<HosterInternalData>(hoster.internalData)
          val apiHeaders = buildApiHeaders()
          val streamHeaders = buildStreamHeaders()
-@@ -393,6 +404,7 @@
+@@ -393,6 +404,7 @@ abstract class Mapple :
              ).parseAs<EncryptResponse>()
          }.onFailure {
              if (it is CancellationException) throw it
@@ -263,7 +292,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          }.getOrNull() ?: return null
  
          val streamRequestUrl = (
-@@ -404,6 +416,9 @@
+@@ -404,6 +416,9 @@ abstract class Mapple :
  
          val streamResponse = runCatching {
              client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
@@ -273,7 +302,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          }.getOrNull()
  
          return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
-@@ -425,16 +440,79 @@
+@@ -425,16 +440,83 @@ abstract class Mapple :
          val extraDataEncoded = episode.url.substringAfter('#', "")
          val episodeData = jsonInstance.decodeFromString<EpisodeData>(extraDataEncoded)
  
@@ -312,10 +341,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
 +        // Keep the original error visible when nothing else is enabled to fall back on.
 +        val enabled = preferences.hostersPref
 +        if (serverOneError != null && embedHosters.none { it.hosterName in enabled }) throw serverOneError
- 
--        return HOSTERS.map { hosterEntry ->
--            val internalData = jsonInstance.encodeToString(
--                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
++
 +        return serverOne + embedHosters
 +    }
 +
@@ -329,7 +355,10 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
 +        val embedUrl = hoster.internalData.removePrefix(EMBED_PREFIX)
 +        val sniffed = embedSniffer.sniff(embedUrl)
 +        mappleLog("embed ${hoster.hosterName}: stream=${sniffed.streamUrl.take(200)} subs=${sniffed.subtitleUrls.size}")
-+
+ 
+-        return HOSTERS.map { hosterEntry ->
+-            val internalData = jsonInstance.encodeToString(
+-                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
 +        val origin = embedUrl.toHttpUrl().let { "${it.scheme}://${it.host}" }
 +        val streamHeaders = headers.newBuilder()
 +            .set("Referer", "$origin/")
@@ -340,13 +369,17 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
 +        val videoNameGen = { quality: String -> "${hoster.hosterName} - $quality" }
 +
 +        return when {
-+            ".mpd" in sniffed.streamUrl -> playlistUtils.extractFromDash(
-+                mpdUrl = sniffed.streamUrl,
-+                videoNameGen = videoNameGen,
-+                mpdHeaders = streamHeaders,
-+                videoHeaders = streamHeaders,
-+                referer = "$origin/",
-+                subtitleList = subtitles,
++            ".mpd" in sniffed.streamUrl -> listOf(
++                // Vidlink's DASH manifests use SegmentTemplate, not BaseURL. PlaylistUtils'
++                // current extractor expects a direct Representation text URL and returns an
++                // empty URL for this manifest shape. Pass the MPD through to MPV instead;
++                // MPV resolves initialization/media templates and embedded audio itself.
++                Video(
++                    videoUrl = sniffed.streamUrl,
++                    videoTitle = "${hoster.hosterName} - DASH",
++                    headers = streamHeaders,
++                    subtitleTracks = subtitles,
++                ),
              )
 -            Hoster(
 -                hosterName = hosterEntry.name,
@@ -361,7 +394,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
              )
          }
      }
-@@ -512,8 +590,9 @@
+@@ -512,8 +594,9 @@ abstract class Mapple :
              .build()
  
          // First call: get challenge
@@ -372,7 +405,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
              apiHeaders,
              initPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -532,6 +611,7 @@
+@@ -532,6 +615,7 @@ abstract class Mapple :
          val nonce = solvePow(pow.challenge, pow.difficulty)
  
          // Second call: with solved PoW
@@ -380,7 +413,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          val powPayload = initPayload.copy(
              pow = PowSolution(
                  challengeId = pow.challengeId,
-@@ -540,7 +620,7 @@
+@@ -540,7 +624,7 @@ abstract class Mapple :
          )
  
          val tokenResponse = client.post(
@@ -389,7 +422,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
              apiHeaders,
              powPayload.toJsonRequestBody(customJson),
          ).parseAs<PlaybackInitResponse>()
-@@ -552,14 +632,68 @@
+@@ -552,14 +636,68 @@ abstract class Mapple :
          return tokenResponse.token
      }
  
@@ -464,7 +497,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
  
      private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
          val digest = MessageDigest.getInstance("SHA-256")
-@@ -615,7 +749,7 @@
+@@ -615,7 +753,7 @@ abstract class Mapple :
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -473,7 +506,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
          val hostToggle = getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)!!
          val invalidHosters = hostToggle.any { it !in hosterNames }
  
-@@ -697,13 +831,11 @@
+@@ -697,13 +835,11 @@ abstract class Mapple :
              onChange = { _, _ -> true },
          )
  
@@ -489,7 +522,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
              default = PREF_SERVER_DEFAULT,
              summary = "%s",
          )
-@@ -712,8 +844,8 @@
+@@ -712,8 +848,8 @@ abstract class Mapple :
              key = PREF_HOSTERS_KEY,
              title = "Enable/Disable Hosts",
              summary = "Select which video hosts to show in the episode list",
@@ -500,7 +533,7 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -764,36 +896,58 @@
+@@ -764,36 +900,58 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -580,9 +613,11 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mappl
  
          private val SUB_LANGS = listOf(
              Pair("ar", "Arabic"),
-diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
---- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt	2026-12-07 05:59:24.296090019 +0000
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
+new file mode 100644
+index 0000000..979fe82
+--- /dev/null
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 @@ -0,0 +1,144 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
@@ -728,3 +763,31 @@ diff -ruN a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteS
 +                "return (typeof t==='string'&&typeof e==='number')?(t+'|'+e):'';})()"
 +    }
 +}
+--- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
+@@ -15,6 +15,8 @@
+ import android.webkit.WebViewClient
+ import keiyoushi.utils.applicationContext
+ import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withTimeoutOrNull
+ import okhttp3.HttpUrl.Companion.toHttpUrl
+ import java.util.concurrent.CopyOnWriteArrayList
+@@ -32,8 +34,15 @@
+ class EmbedSniffer(private val siteReferer: String) {
+ 
+     private val handler = Handler(Looper.getMainLooper())
++    // Some callers request several enabled hosters at once. Their hidden WebViews autoplay,
++    // so serialize sniffing to ensure only one embed player can be active at a time.
++    private val sniffMutex = Mutex()
+ 
+-    suspend fun sniff(embedUrl: String): SniffedEmbed {
++    suspend fun sniff(embedUrl: String): SniffedEmbed = sniffMutex.withLock {
++        sniffLocked(embedUrl)
++    }
++
++    private suspend fun sniffLocked(embedUrl: String): SniffedEmbed {
+         val result = CompletableDeferred<SniffedEmbed>()
+         val subtitles = CopyOnWriteArrayList<String>()
+         val webViewRef = AtomicReference<WebView?>()
