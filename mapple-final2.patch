@@ -202,7 +202,7 @@ index 0000000..4a348be
 +
 +            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
 +                val status = errorResponse?.statusCode
-+                if (request?.isForMainFrame == true || status != null && status in 400..599) {
++                if (request?.isForMainFrame == true || (status != null && status in 400..599)) {
 +                    diagnostics.lastError.set("HTTP $status at ${diagnosticUrl(request?.url?.toString())}")
 +                    mappleLog("embed: HTTP $status main=${request?.isForMainFrame} url=${diagnosticUrl(request?.url?.toString())}")
 +                }
