@@ -532,7 +532,7 @@ index 4e408b63c685b06d04b74e5d7ae1e98ae4486094..675a9bc7e2b796ef3ada2d464808e1e2
 +
 +        if (playableHosters.isEmpty() && serverOneError != null) throw serverOneError
 +        playableHosters.firstOrNull()?.let {
-+            mappleLog("selection: default server=${it.hosterName} quality=${it.videoList.firstOrNull()?.videoTitle}")
++            mappleLog("selection: default server=${it.hosterName} quality=${it.videoList?.firstOrNull()?.videoTitle}")
 +        }
 +        return playableHosters
 +    }
