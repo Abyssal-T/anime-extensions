@@ -1,3 +1,4 @@
+
 # Put this file in your fork at .github/workflows/build-mapple.yml
 # Also upload mapple-final2.patch to the repo root of your fork.
 name: Build Mapple (debug)
@@ -27,12 +28,12 @@ jobs:
           elif git apply --reverse --check mapple-final2.patch 2>/dev/null; then
             echo "Patch was already applied in this checkout."
           else
-            echo "::error::mapple-final2.patch does not apply to this checkout, so the build was stopped (it would have produced the old code)."
+            echo "::error::mapple-final2.patch does not apply to this checkout."
             git apply --check mapple-final2.patch
             exit 1
           fi
 
-      - name: Confirm this build has the session/Turnstile fix and DASH-aware embeds
+      - name: Confirm Mapple changes
         run: |
           grep -rq 'api/ui/session' src/en/mapple/src
           grep -rq 'extractFromDash' src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
@@ -42,13 +43,16 @@ jobs:
       - name: Load only the Mapple module
         run: sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
 
+      - name: Apply Kotlin formatting
+        run: |
+          chmod +x gradlew
+          ./gradlew :src:en:mapple:spotlessApply
+
       - name: Build APK
         env:
           TMDB_API: ${{ secrets.TMDB_API }}
           WYZIE_API: ${{ secrets.WYZIE_API }}
-        run: |
-          chmod +x gradlew
-          ./gradlew :src:en:mapple:assembleDebug
+        run: ./gradlew :src:en:mapple:assembleDebug
 
       - name: Collect APK
         run: |
