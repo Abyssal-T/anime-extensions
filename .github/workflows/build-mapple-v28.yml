@@ -1,0 +1,102 @@
+# Place this at .github/workflows/build-mapple.yml
+# Place mapple-v28-v10.patch in the repository root.
+name: Build Mapple v28 (cumulative from Yuzono v10)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: true
+    steps:
+      - name: Checkout original Yuzono source
+        uses: actions/checkout@v4
+
+      - name: Verify original v10 baseline
+        run: |
+          set -euo pipefail
+          grep -q 'versionCode = 10' src/en/mapple/build.gradle.kts || {
+            echo '::error::This patch requires the original Mapple v10 baseline.'
+            exit 1
+          }
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Apply cumulative v10-to-v28 patch
+        run: |
+          set -euo pipefail
+          git apply --check mapple-v28-v10.patch
+          git apply --whitespace=error mapple-v28-v10.patch
+          grep -q 'versionCode = 28' src/en/mapple/build.gradle.kts
+          git diff --check
+
+      - name: Verify Mapple implementation
+        run: |
+          set -euo pipefail
+          MAPLE_DIR=src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple
+          grep -q 'preloadScope.async' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'preload?.await() ?: resolveHosterVideos(hoster)' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'return orderedHosters' "$MAPLE_DIR/Mapple.kt"
+          ! grep -q 'orderedHosters.parallelMap' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'VidsrcExtractor' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'getVideasyVideos' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'extractFromDash' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'MAX_STREAM_CANDIDATES' "$MAPLE_DIR/EmbedSniffer.kt"
+          grep -q 'syncWebViewCookies' "$MAPLE_DIR/SiteSession.kt"
+          grep -q 'implementation(project(":lib:vidsrcextractor"))' src/en/mapple/build.gradle.kts
+          grep -q 'implementation(project(":lib:playlistutils"))' src/en/mapple/build.gradle.kts
+
+      - name: Load only the Mapple module
+        run: |
+          set -euo pipefail
+          grep -q '^loadAllIndividualExtensions()$' settings.gradle.kts
+          sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
+          grep -q '^loadIndividualExtension("en", "mapple")$' settings.gradle.kts
+
+      - name: Format Mapple Kotlin
+        run: |
+          chmod +x gradlew
+          ./gradlew :src:en:mapple:spotlessApply --no-daemon --stacktrace
+
+      - name: Verify formatting and patch whitespace
+        run: |
+          ./gradlew :src:en:mapple:spotlessCheck --no-daemon --stacktrace
+          git diff --check
+
+      - name: Export formatted cumulative patch
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          git add -N src/en/mapple
+          git diff --binary HEAD -- src/en/mapple > out/mapple-v28-v10-formatted.patch
+          test -s out/mapple-v28-v10-formatted.patch
+
+      - name: Build APK
+        run: ./gradlew :src:en:mapple:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          APK_PATH="$(find src/en/mapple/build -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+          test -n "$APK_PATH" || { echo '::error::No debug APK was produced.'; exit 1; }
+          cp "$APK_PATH" out/mapple-v28.apk
+          ls -lh out/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapple-v28-build
+          path: out/
+          if-no-files-found: error
