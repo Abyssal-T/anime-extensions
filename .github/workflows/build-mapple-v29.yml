@@ -1,5 +1,5 @@
-# Place this at .github/workflows/build-mapple.yml
-# Place mapple-v29-v10.patch in the repository root.
+# Place this at .github/workflows/build-mapple-v29.yml
+# The patch is fetched from master separately so the build can remain pinned to v10.
 name: Build Mapple v29 (cumulative from Yuzono v10)
 
 on:
@@ -39,8 +39,17 @@ jobs:
       - name: Apply cumulative v10-to-v29 patch
         run: |
           set -euo pipefail
-          git apply --check mapple-v29-v10.patch
-          git apply --whitespace=error mapple-v29-v10.patch
+          # Keep the source checkout pinned to v10. Fetch only the patch blob
+          # from master; do not perform a second checkout or change HEAD.
+          git fetch --no-tags --depth=1 origin master
+          PATCH_FILE="$RUNNER_TEMP/mapple-v29-v10.patch"
+          git show FETCH_HEAD:mapple-v29-v10.patch > "$PATCH_FILE"
+          test -s "$PATCH_FILE" || {
+            echo '::error::mapple-v29-v10.patch was not found on master.'
+            exit 1
+          }
+          git apply --check "$PATCH_FILE"
+          git apply --whitespace=error "$PATCH_FILE"
           grep -q 'versionCode = 29' src/en/mapple/build.gradle.kts
           git diff --check
 
