@@ -337,7 +337,7 @@ index 0000000..82c23e0
 +    }
 +}
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b6..40ce1e5 100644
+index 4e408b6..4aa67c9 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 @@ -1,6 +1,7 @@
@@ -348,14 +348,14 @@ index 4e408b6..40ce1e5 100644
  import android.text.InputType
  import androidx.preference.PreferenceScreen
  import aniyomi.lib.playlistutils.PlaylistUtils
-@@ -15,6 +16,7 @@ import eu.kanade.tachiyomi.animesource.model.Track
+@@ -14,6 +15,7 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
+ import eu.kanade.tachiyomi.animesource.model.Track
  import eu.kanade.tachiyomi.animesource.model.Video
  import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
++import eu.kanade.tachiyomi.network.await
  import keiyoushi.annotation.Source
-+import keiyoushi.network.await
  import keiyoushi.network.get
  import keiyoushi.network.post
- import keiyoushi.utils.addEditTextPreference
 @@ -29,11 +31,16 @@ import keiyoushi.utils.parallelCatchingFlatMap
  import keiyoushi.utils.parallelMap
  import keiyoushi.utils.parallelMapNotNull
