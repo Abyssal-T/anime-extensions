@@ -1,0 +1,127 @@
+# Place this at .github/workflows/build-mapple.yml
+# Place mapple-v27-combined.patch in the repository root.
+name: Build Mapple v27 cumulative (v25 + v27) (debug)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Apply cumulative Mapple v10-to-v27 patch
+        run: |
+          if git apply --check mapple-v27-combined.patch 2>/dev/null; then
+            git apply --whitespace=error mapple-v27-combined.patch
+            echo "Cumulative Mapple v10-to-v27 patch applied."
+          elif git apply --reverse --check mapple-v27-combined.patch 2>/dev/null; then
+            echo "Cumulative Mapple v10-to-v27 patch is already applied."
+          else
+            echo "::error::mapple-v27-combined.patch does not apply to this checkout."
+            git apply --check mapple-v27-combined.patch
+            exit 1
+          fi
+
+      - name: Verify required Mapple changes
+        run: |
+          set -euo pipefail
+          MAPLE_DIR=src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple
+          grep -q 'versionCode = 27' src/en/mapple/build.gradle.kts
+          grep -q 'api/ui/session' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'extractFromDash' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'MAX_STREAM_CANDIDATES' "$MAPLE_DIR/EmbedSniffer.kt"
+          grep -q '\.mp4' "$MAPLE_DIR/EmbedSniffer.kt"
+          ! grep -q 'sniffMutex' "$MAPLE_DIR/EmbedSniffer.kt"
+          grep -q 'syncWebViewCookies' "$MAPLE_DIR/SiteSession.kt"
+          grep -q 'serverOneResolveSemaphore' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'orderedHosters.parallelMap' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'hoster.videoList ?: resolveHosterVideos' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'VidsrcExtractor' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'getVideasyVideos' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'implementation(project(":lib:vidsrcextractor"))' src/en/mapple/build.gradle.kts
+          if grep -q 'lazy = true' "$MAPLE_DIR/Mapple.kt"; then echo '::error::Mapple hosters must not be lazy'; exit 1; fi
+          grep -q 'encrypt HTTP failure' "$MAPLE_DIR/Mapple.kt"
+          grep -q 'stream HTTP failure' "$MAPLE_DIR/Mapple.kt"
+
+      - name: Load only the Mapple module
+        run: |
+          set -euo pipefail
+          grep -q '^loadAllIndividualExtensions()$' settings.gradle.kts
+          sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
+          grep -q '^loadIndividualExtension("en", "mapple")$' settings.gradle.kts
+
+      - name: Check build secrets
+        env:
+          TMDB_API: ${{ secrets.TMDB_API }}
+          WYZIE_API: ${{ secrets.WYZIE_API }}
+        run: |
+          if [ -z "${TMDB_API:-}" ]; then
+            echo "::warning::TMDB_API is not set; add a TMDB key in Mapple preferences or as a repository secret."
+          fi
+          if [ -z "${WYZIE_API:-}" ]; then
+            echo "::warning::WYZIE_API is not set; subtitle lookup may be unavailable until a key is configured."
+          fi
+
+      - name: Format Mapple Kotlin
+        run: |
+          chmod +x gradlew
+          ./gradlew :src:en:mapple:spotlessApply --no-daemon --stacktrace
+
+      - name: Verify Spotless formatting
+        run: |
+          ./gradlew :src:en:mapple:spotlessCheck --no-daemon --stacktrace
+          git diff --check
+
+      - name: Export Spotless-formatted patch
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          git add -N src/en/mapple
+          git diff --binary HEAD -- src/en/mapple > out/mapple-v27-formatted.patch
+          if [ ! -s out/mapple-v27-formatted.patch ]; then
+            rm -f out/mapple-v27-formatted.patch
+            echo "No uncommitted Mapple source changes; formatted patch not needed."
+          else
+            echo "Created out/mapple-v27-formatted.patch"
+          fi
+
+      - name: Build APK
+        env:
+          TMDB_API: ${{ secrets.TMDB_API }}
+          WYZIE_API: ${{ secrets.WYZIE_API }}
+        run: ./gradlew :src:en:mapple:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          APK_PATH="$(find src/en/mapple/build -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Gradle completed but no debug APK was found."
+            exit 1
+          fi
+          cp "$APK_PATH" out/mapple-v27.apk
+          ls -lh out/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapple-v27-build
+          path: out/
+          if-no-files-found: error
