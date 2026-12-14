@@ -16,7 +16,6 @@ diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
      implementation(project(":lib:playlistutils"))
 +    implementation(project(":lib:vidsrcextractor"))
  }
-
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
@@ -49,7 +48,6 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.
  )
  
  @Serializable
-
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
 new file mode 100644
 --- /dev/null
@@ -486,7 +484,6 @@ new file mode 100644
 +                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
 +    }
 +}
-
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
@@ -693,7 +690,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          .build()
  
      private fun buildStreamHeaders(): Headers = headers.newBuilder()
-@@ -359,111 +476,863 @@ abstract class Mapple :
+@@ -359,111 +476,884 @@ abstract class Mapple :
  
      // ============================ Video Links =============================
      override suspend fun getVideoList(hoster: Hoster): List<Video> {
@@ -735,7 +732,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            throw e
 +        }
 +    }
-+
+ 
+-        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
+-        val subtitles = getSubtitles(data.episodeData)
 +    private suspend fun resolveHosterVideos(
 +        hoster: Hoster,
 +        serverOneSubtitles: List<Track>? = null,
@@ -751,8 +750,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            }
 +        }
  
--        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
--        val subtitles = getSubtitles(data.episodeData)
+-        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
 +        // Acquire the Server 1-specific permit first. Waiting for it must not occupy a shared
 +        // resolver slot needed by embed providers.
 +        val serverWait = System.nanoTime()
@@ -766,8 +764,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            }
 +        }
 +    }
- 
--        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
++
 +    private suspend fun resolveVideoList(
 +        hoster: Hoster,
 +        serverOneSubtitles: List<Track>? = null,
@@ -852,6 +849,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                        endpoint = "stream-encrypted",
 +                        requestToken = activeData.requestToken,
 +                    ).toJsonRequestBody(customJson),
++                    ensureSuccess = false,
 +                ).use { response ->
 +                    if (!response.isSuccessful) {
 +                        mappleLog("api: encrypt-http-failure serverKey=${activeData.hosterKey} status=${response.code} message=${diagnosticError(response.message)} elapsedMs=${(System.nanoTime() - encryptStartedAt) / 1_000_000}")
@@ -892,7 +890,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                }
 +                return null
 +            }
-+
+ 
+-        val streamResponse = runCatching {
+-            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
+-        }.getOrNull()
 +            // The encrypted URL receives session credentials, so it must remain on Mapple's
 +            // exact origin. Never append tokens to an absolute URL supplied by another host.
 +            val resolvedEncryptUrl = siteOrigin.resolve(encryptResult.url) ?: return null
@@ -903,14 +904,15 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLog("api: encrypt-url-rejected reason=off-origin url=${diagnosticUrl(resolvedEncryptUrl.toString())}")
 +                return null
 +            }
-+
+ 
+-        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
 +            val streamRequestUrl = resolvedEncryptUrl.newBuilder()
 +                .addQueryParameter("requestToken", activeData.requestToken)
 +                .addQueryParameter("token", activeData.playbackToken)
 +                .build()
 +            val streamStarted = System.nanoTime()
 +            val streamResponse = try {
-+                credentialClient.get(streamRequestUrl, streamHeaders).use { response ->
++                credentialClient.get(streamRequestUrl, streamHeaders, ensureSuccess = false).use { response ->
 +                    if (!response.isSuccessful) {
 +                        mappleLog("api: stream-http-failure serverKey=${activeData.hosterKey} status=${response.code} message=${diagnosticError(response.message)} elapsedMs=${(System.nanoTime() - streamStarted) / 1_000_000}")
 +                        if (response.code == 401 || response.code == 403) null else return null
@@ -938,10 +940,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLog("stream rejected serverKey=${activeData.hosterKey} success=${streamResponse.success} hasData=${streamResponse.data != null}")
 +                return null
 +            }
- 
--        val streamResponse = runCatching {
--            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
--        }.getOrNull()
++
 +            val rawStreamUrl = streamResponse.data.streamUrl.takeIf(String::isNotBlank) ?: run {
 +                mappleLog("api: stream-url-rejected reason=blank")
 +                return null
@@ -954,14 +953,13 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            return resolvedStreamUrl.toString()
 +        }
 +        return null
-+    }
- 
--        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
+     }
++
 +    private suspend fun refreshSessionTokens(data: HosterInternalData): HosterInternalData {
 +        invalidateSessionToken(data.requestToken)
 +        val (requestToken, playbackToken) = getPlaybackToken(data.episodeData, getRequestToken())
 +        return data.copy(requestToken = requestToken, playbackToken = playbackToken)
-     }
++    }
 +
 +    private suspend fun invalidateSessionToken(rejectedToken: String) {
 +        sessionMutex.withLock {
@@ -1139,13 +1137,18 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        mappleLog("hosters: returned count=${orderedHosters.size} names=${orderedHosters.map { it.hosterName }} preloaded=${selectedHosters.map { it.hosterName }} activeJobs=${synchronized(preloadLock) { hosterPreloads.size }}")
 +        return orderedHosters
 +    }
-+
+ 
+-        val requestToken = getRequestToken()
+-        val playbackToken = getPlaybackToken(episodeData, requestToken)
 +    private fun embedUrl(playerBase: String, data: EpisodeData): String = if (data.type == "movie") {
 +        "${playerBase}movie/${data.tmdbId}"
 +    } else {
 +        "${playerBase}tv/${data.tmdbId}/${data.season ?: "1"}/${data.episode ?: "1"}"
 +    }
-+
+ 
+-        return HOSTERS.map { hosterEntry ->
+-            val internalData = jsonInstance.encodeToString(
+-                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
 +    private suspend fun getVideasyVideos(
 +        hoster: Hoster,
 +        embedUrl: String,
@@ -1284,7 +1287,15 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                            headers = streamHeaders,
 +                            subtitleTracks = subtitles,
 +                        )
-+                        results += expanded
++                        val usableExpanded = if (manifestType == ManifestType.DASH) {
++                            expanded.filter { variant -> isSafePublicHttpUrl(variant.videoUrl) }
++                        } else {
++                            expanded
++                        }
++                        if (usableExpanded.size != expanded.size) {
++                            mappleLog("videasy: dash-variants-filtered backend=$backend rejected=${expanded.size - usableExpanded.size}")
++                        }
++                        results += usableExpanded
 +                    } else {
 +                        // An unrecognized or failed manifest probe is not proof that this URL is
 +                        // a direct media file. Returning an HTML/JSON error page as a Video creates
@@ -1307,9 +1318,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        mappleLog("videasy: complete totalVideos=${distinct.size} backends=${VIDEASY_4K_BACKENDS.size}")
 +        return distinct
 +    }
- 
--        val requestToken = getRequestToken()
--        val playbackToken = getPlaybackToken(episodeData, requestToken)
++
 +    private fun pctEncode(value: String): String {
 +        val bytes = value.toByteArray(Charsets.UTF_8)
 +        val encoded = StringBuilder(bytes.size * 3)
@@ -1378,10 +1387,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLogError("vidsrc: direct-extractor-stack", e)
 +            }
 +        }
- 
--        return HOSTERS.map { hosterEntry ->
--            val internalData = jsonInstance.encodeToString(
--                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
++
 +        val origin = embedUrl.toHttpUrl().let { "${it.scheme}://${it.host}" }
 +        val streamHeaders = headers.newBuilder()
 +            .set("Referer", "$origin/")
@@ -1475,7 +1481,19 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 -            Hoster(
 -                hosterName = hosterEntry.name,
 -                internalData = internalData,
-+            val videos = if (variants.any { it.videoUrl == streamUrl }) variants else listOf(adaptive) + variants
++            val usableVariants = if (manifestType == ManifestType.DASH) {
++                variants.filter { variant -> isSafePublicHttpUrl(variant.videoUrl) }
++            } else {
++                variants
++            }
++            if (usableVariants.size != variants.size) {
++                mappleLog("embed: dash-variants-filtered server=${hoster.hosterName} rejected=${variants.size - usableVariants.size}")
++            }
++            val videos = if (usableVariants.any { it.videoUrl == streamUrl }) {
++                usableVariants
++            } else {
++                listOf(adaptive) + usableVariants
++            }
 +            mappleLog(
 +                "embed ${hoster.hosterName}: selected candidate ${index + 1} " +
 +                    "type=$manifestType videos=${videos.size} url=${diagnosticUrl(streamUrl)}",
@@ -1626,7 +1644,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
      private suspend fun getSubtitles(data: EpisodeData): List<Track> {
          val url = if (data.type == "movie") {
              "$subtitleApi/search?id=${data.tmdbId}"
-@@ -475,26 +1344,59 @@ abstract class Mapple :
+@@ -475,26 +1365,59 @@ abstract class Mapple :
              addQueryParameter("key", wyzieApiKey)
          }.build()
  
@@ -1688,7 +1706,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
      ): String {
          val initPayload = PlaybackInitRequest(
              mediaId = episodeData.tmdbId.toInt(),
-@@ -512,14 +1414,23 @@ abstract class Mapple :
+@@ -512,14 +1435,23 @@ abstract class Mapple :
              .build()
  
          // First call: get challenge
@@ -1715,7 +1733,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
              return challengeResponse.token
          }
  
-@@ -529,44 +1440,165 @@ abstract class Mapple :
+@@ -529,44 +1461,165 @@ abstract class Mapple :
  
          // Solve PoW
          val pow = challengeResponse.pow
@@ -1891,7 +1909,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
  
          while (nonce < maxAttempts) {
              if (nonce % 10_000L == 0L) {
-@@ -579,10 +1611,12 @@ abstract class Mapple :
+@@ -579,10 +1632,12 @@ abstract class Mapple :
              digest.digest(hash, 0, 32) // Writes into buffer without allocating
  
              if (countLeadingZeroBits(hash) >= difficulty) {
@@ -1904,7 +1922,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
      }
  
-@@ -615,16 +1649,40 @@ abstract class Mapple :
+@@ -615,16 +1670,40 @@ abstract class Mapple :
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -1953,7 +1971,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          return this
      }
  
-@@ -697,23 +1755,21 @@ abstract class Mapple :
+@@ -697,23 +1776,21 @@ abstract class Mapple :
              onChange = { _, _ -> true },
          )
  
@@ -1983,7 +2001,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -750,9 +1806,11 @@ abstract class Mapple :
+@@ -750,9 +1827,11 @@ abstract class Mapple :
          private const val PREF_LATEST_DEFAULT = "movie"
  
          private const val PREF_QUALITY_KEY = "pref_quality"
@@ -1998,7 +2016,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
  
          private const val PREF_SUB_KEY = "pref_sub"
          private const val PREF_SUB_DEFAULT = "en"
-@@ -764,36 +1822,64 @@ abstract class Mapple :
+@@ -764,36 +1843,64 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -2084,7 +2102,6 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
  
          private val SUB_LANGS = listOf(
              Pair("ar", "Arabic"),
-
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 new file mode 100644
 --- /dev/null
