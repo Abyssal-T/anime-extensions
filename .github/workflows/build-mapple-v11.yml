@@ -6,7 +6,6 @@ on:
       - mapple-v11-build-artifacts
     paths:
       - '.github/workflows/build-mapple-v11.yml'
-      - 'mapple-v11-pr1472.patch'
   workflow_dispatch:
 
 permissions:
