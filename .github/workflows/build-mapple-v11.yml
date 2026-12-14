@@ -1,0 +1,88 @@
+name: Build Mapple v11 (PR 1472)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-mapple-v11-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Format, verify, and build Mapple
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact PR base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 19fc125fbc867615e34ce09b7c82f4444d704c87
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Java 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Apply the current PR patch
+        env:
+          PATCH_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "19fc125fbc867615e34ce09b7c82f4444d704c87"
+          git fetch --no-tags --depth=1 origin "$PATCH_COMMIT"
+          git show FETCH_HEAD:mapple-v11-pr1472.patch > "$RUNNER_TEMP/mapple-v11-pr1472.patch"
+          test -s "$RUNNER_TEMP/mapple-v11-pr1472.patch"
+          git apply --check "$RUNNER_TEMP/mapple-v11-pr1472.patch"
+          git apply --whitespace=error "$RUNNER_TEMP/mapple-v11-pr1472.patch"
+          grep -q 'versionCode = 11' src/en/mapple/build.gradle.kts
+          grep -q 'implementation(project(":lib:vidsrcextractor"))' src/en/mapple/build.gradle.kts
+          test -d lib/vidsrcextractor
+          git diff --check
+
+      - name: Load only the Mapple module
+        run: |
+          set -euo pipefail
+          grep -q '^loadAllIndividualExtensions()$' settings.gradle.kts
+          sed -i 's|^loadAllIndividualExtensions()|loadIndividualExtension("en", "mapple")|' settings.gradle.kts
+          grep -q '^loadIndividualExtension("en", "mapple")$' settings.gradle.kts
+
+      - name: Apply Mapple formatting
+        run: ./gradlew :src:en:mapple:spotlessApply --no-daemon --stacktrace
+
+      - name: Verify formatting and patch integrity
+        run: |
+          set -euo pipefail
+          ./gradlew :src:en:mapple:spotlessCheck --no-daemon --stacktrace
+          git diff --check
+
+      - name: Build Mapple debug APK
+        run: ./gradlew :src:en:mapple:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK and formatted patch
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          APK_PATH="$(find src/en/mapple/build -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
+          test -n "$APK_PATH" || { echo '::error::No Mapple debug APK was produced.'; exit 1; }
+          cp "$APK_PATH" out/mapple-v11.apk
+          git add -N src/en/mapple
+          git diff --binary HEAD -- src/en/mapple > out/mapple-v11-formatted.patch
+          test -s out/mapple-v11-formatted.patch
+          ls -lh out/
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mapple-v11-build
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
