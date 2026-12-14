@@ -690,7 +690,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          .build()
  
      private fun buildStreamHeaders(): Headers = headers.newBuilder()
-@@ -359,111 +476,884 @@ abstract class Mapple :
+@@ -359,111 +476,894 @@ abstract class Mapple :
  
      // ============================ Video Links =============================
      override suspend fun getVideoList(hoster: Hoster): List<Video> {
@@ -853,7 +853,12 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                ).use { response ->
 +                    if (!response.isSuccessful) {
 +                        mappleLog("api: encrypt-http-failure serverKey=${activeData.hosterKey} status=${response.code} message=${diagnosticError(response.message)} elapsedMs=${(System.nanoTime() - encryptStartedAt) / 1_000_000}")
-+                        if (response.code == 401 || response.code == 403) null else return null
++                        if (response.code == 401 || response.code == 403) {
++                            invalidateSessionToken(activeData.requestToken)
++                            null
++                        } else {
++                            return null
++                        }
 +                    } else {
 +                        response.parseAs<EncryptResponse>()
 +                    }
@@ -915,7 +920,12 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                credentialClient.get(streamRequestUrl, streamHeaders, ensureSuccess = false).use { response ->
 +                    if (!response.isSuccessful) {
 +                        mappleLog("api: stream-http-failure serverKey=${activeData.hosterKey} status=${response.code} message=${diagnosticError(response.message)} elapsedMs=${(System.nanoTime() - streamStarted) / 1_000_000}")
-+                        if (response.code == 401 || response.code == 403) null else return null
++                        if (response.code == 401 || response.code == 403) {
++                            invalidateSessionToken(activeData.requestToken)
++                            null
++                        } else {
++                            return null
++                        }
 +                    } else {
 +                        response.parseAs<StreamEncryptedResponse>()
 +                    }
@@ -1644,7 +1654,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
      private suspend fun getSubtitles(data: EpisodeData): List<Track> {
          val url = if (data.type == "movie") {
              "$subtitleApi/search?id=${data.tmdbId}"
-@@ -475,26 +1365,59 @@ abstract class Mapple :
+@@ -475,26 +1375,59 @@ abstract class Mapple :
              addQueryParameter("key", wyzieApiKey)
          }.build()
  
@@ -1706,7 +1716,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
      ): String {
          val initPayload = PlaybackInitRequest(
              mediaId = episodeData.tmdbId.toInt(),
-@@ -512,14 +1435,23 @@ abstract class Mapple :
+@@ -512,14 +1445,23 @@ abstract class Mapple :
              .build()
  
          // First call: get challenge
@@ -1733,7 +1743,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
              return challengeResponse.token
          }
  
-@@ -529,44 +1461,165 @@ abstract class Mapple :
+@@ -529,44 +1471,165 @@ abstract class Mapple :
  
          // Solve PoW
          val pow = challengeResponse.pow
@@ -1909,7 +1919,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
  
          while (nonce < maxAttempts) {
              if (nonce % 10_000L == 0L) {
-@@ -579,10 +1632,12 @@ abstract class Mapple :
+@@ -579,10 +1642,12 @@ abstract class Mapple :
              digest.digest(hash, 0, 32) // Writes into buffer without allocating
  
              if (countLeadingZeroBits(hash) >= difficulty) {
@@ -1922,7 +1932,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
      }
  
-@@ -615,16 +1670,40 @@ abstract class Mapple :
+@@ -615,16 +1680,40 @@ abstract class Mapple :
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -1971,7 +1981,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
          return this
      }
  
-@@ -697,23 +1776,21 @@ abstract class Mapple :
+@@ -697,23 +1786,21 @@ abstract class Mapple :
              onChange = { _, _ -> true },
          )
  
@@ -2001,7 +2011,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -750,9 +1827,11 @@ abstract class Mapple :
+@@ -750,9 +1837,11 @@ abstract class Mapple :
          private const val PREF_LATEST_DEFAULT = "movie"
  
          private const val PREF_QUALITY_KEY = "pref_quality"
@@ -2016,7 +2026,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
  
          private const val PREF_SUB_KEY = "pref_sub"
          private const val PREF_SUB_DEFAULT = "en"
-@@ -764,36 +1843,64 @@ abstract class Mapple :
+@@ -764,36 +1853,64 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
