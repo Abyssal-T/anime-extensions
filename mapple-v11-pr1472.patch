@@ -1,4 +1,5 @@
 diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
+index 4148532bd..cbe3c7e10 100644
 --- a/src/en/mapple/build.gradle.kts
 +++ b/src/en/mapple/build.gradle.kts
 @@ -6,7 +6,7 @@ plugins {
@@ -17,6 +18,7 @@ diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
 +    implementation(project(":lib:vidsrcextractor"))
  }
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
+index 2a27d36cd..537d87477 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 @@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.animeextension.en.mapple
@@ -50,9 +52,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.
  @Serializable
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
 new file mode 100644
+index 000000000..40f213eb7
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,538 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -74,10 +77,10 @@ new file mode 100644
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.SupervisorJob
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.launch
-+import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -429,10 +432,14 @@ new file mode 100644
 +                // A scheme or port change is a different origin even when the host is unchanged.
 +                val destination = currentUrl.toHttpUrl()
 +                if (name.equals("Authorization", ignoreCase = true) &&
-+                    (destination.scheme != originalUrl.scheme ||
-+                        !destination.host.equals(originalUrl.host, ignoreCase = true) ||
-+                        destination.port != originalUrl.port)
-+                ) return@forEach
++                    (
++                        destination.scheme != originalUrl.scheme ||
++                            !destination.host.equals(originalUrl.host, ignoreCase = true) ||
++                            destination.port != originalUrl.port
++                        )
++                ) {
++                    return@forEach
++                }
 +                runCatching { builder.header(name, value) }
 +            }
 +            cookieManager.getCookie(currentUrl)?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
@@ -478,7 +485,12 @@ new file mode 100644
 +    }
 +
 +    private fun blockedResourceResponse() = WebResourceResponse(
-+        "text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)),
++        "text/plain",
++        "UTF-8",
++        403,
++        "Blocked",
++        emptyMap(),
++        java.io.ByteArrayInputStream(ByteArray(0)),
 +    )
 +    private fun scheduleNudges(webView: WebView, token: Any) {
 +        NUDGE_DELAYS_MS.forEach { delay ->
@@ -505,14 +517,13 @@ new file mode 100644
 +        up.recycle()
 +    }
 +
-+    private fun addStreamCandidate(streams: CopyOnWriteArrayList<String>, url: String): Boolean =
-+        synchronized(streams) {
-+            if (streams.size >= MAX_STREAM_CANDIDATES || url in streams) {
-+                false
-+            } else {
-+                streams.add(url)
-+            }
++    private fun addStreamCandidate(streams: CopyOnWriteArrayList<String>, url: String): Boolean = synchronized(streams) {
++        if (streams.size >= MAX_STREAM_CANDIDATES || url in streams) {
++            false
++        } else {
++            streams.add(url)
 +        }
++    }
 +
 +    private fun sameSite(host: String?, embedHost: String): Boolean {
 +        val target = host?.lowercase()?.removePrefix("www.") ?: return false
@@ -545,9 +556,8 @@ new file mode 100644
 +    private companion object {
 +        // vixsrc.to serves its HLS master playlist from /playlist/<id>?token=... (no .m3u8 in the
 +        // URL); its variant playlists carry a type= parameter.
-+        fun isStreamUrl(lower: String): Boolean =
-+            listOf(".m3u8", ".mpd", ".mp4", ".m4v").any(lower::contains) ||
-+                (lower.contains("/playlist/") && !lower.contains("type="))
++        fun isStreamUrl(lower: String): Boolean = listOf(".m3u8", ".mpd", ".mp4", ".m4v").any(lower::contains) ||
++            (lower.contains("/playlist/") && !lower.contains("type="))
 +
 +        const val TIMEOUT_MS = 35_000L
 +        const val MAX_SUBTITLES = 20
@@ -572,6 +582,7 @@ new file mode 100644
 +            "player.videasy.net",
 +            "player.videasy.to",
 +        )
++
 +        // VidSrc publishes a rotating set of official embed mirrors. Only allow
 +        // navigation between these exact domains; unrelated ad redirects remain blocked.
 +        val VID_SRC_HOST_ALIASES = setOf("vidsrc.sh", "vidsrc2.ru", "vidsrc.ir")
@@ -583,1251 +594,76 @@ new file mode 100644
 +                "var e=document.querySelector(s);if(e)e.click();});}catch(e){}})();"
 +    }
 +}
-diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
-new file mode 100644
---- /dev/null
-+++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
-@@ -0,0 +1,334 @@
-+package eu.kanade.tachiyomi.animeextension.en.mapple
-+
-+import android.annotation.SuppressLint
-+import android.os.Handler
-+import android.os.Looper
-+import android.os.SystemClock
-+import android.util.Log
-+import android.view.View
-+import android.webkit.CookieManager
-+import android.webkit.RenderProcessGoneDetail
-+import android.webkit.WebResourceError
-+import android.webkit.WebResourceRequest
-+import android.webkit.WebView
-+import android.webkit.WebViewClient
-+import keiyoushi.utils.applicationContext
-+import kotlinx.coroutines.CompletableDeferred
-+import kotlinx.coroutines.Dispatchers
-+import kotlinx.coroutines.NonCancellable
-+import kotlinx.coroutines.delay
-+import kotlinx.coroutines.suspendCancellableCoroutine
-+import kotlinx.coroutines.withContext
-+import kotlinx.coroutines.withTimeoutOrNull
-+import okhttp3.Cookie
-+import okhttp3.HttpUrl.Companion.toHttpUrl
-+import okhttp3.OkHttpClient
-+import java.util.concurrent.atomic.AtomicBoolean
-+import java.util.concurrent.atomic.AtomicReference
-+import java.net.Inet4Address
-+import java.net.InetAddress
-+import java.net.URI
-+import kotlin.coroutines.resume
-+
-+private val diagnosticSequence = java.util.concurrent.atomic.AtomicLong(0)
-+
-+private fun writeMappleLog(priority: Int, message: String) {
-+    val sequence = diagnosticSequence.incrementAndGet()
-+    val thread = Thread.currentThread().name.take(32)
-+    Log.println(priority, "MappleDiag", "#$sequence [$thread] ${diagnosticError(message).take(2500)}")
-+}
-+
-+internal fun mappleLog(message: String) {
-+    // Routine request/lifecycle diagnostics should not appear as errors in logcat.
-+    writeMappleLog(Log.DEBUG, message)
-+}
-+
-+internal fun mappleLogError(context: String, error: Throwable) {
-+    val details = diagnosticError(error.stackTraceToString())
-+    val chunks = details.chunked(1800).ifEmpty { listOf("<empty stack trace>") }
-+    chunks.forEachIndexed { index, chunk ->
-+        writeMappleLog(
-+            Log.ERROR,
-+            "$context exception=${error::class.qualifiedName} stackPart=${index + 1}/${chunks.size} $chunk",
-+        )
-+    }
-+}
-+
-+/** Redact query strings, fragments, and opaque path segments before writing URLs to logs. */
-+internal fun diagnosticUrl(rawUrl: String?): String {
-+    if (rawUrl.isNullOrBlank()) return "<none>"
-+    return runCatching {
-+        val url = rawUrl.toHttpUrl()
-+        val safePath = url.encodedPath.split('/').joinToString("/") { segment ->
-+            val opaquePathValue = segment.length >= 12 && !segment.all(Char::isDigit)
-+            if (opaquePathValue) "<redacted>" else segment
-+        }
-+        "${url.scheme}://${url.host}${safePath.take(140)}"
-+    }.getOrElse { "<invalid-url>" }
-+}
-+
-+internal fun diagnosticError(message: String?): String = message.orEmpty()
-+    .replace(Regex("https?://[^\\s]+")) { diagnosticUrl(it.value) }
-+    .replace(Regex("(?im)(authorization\\s*[:=]\\s*)(\"[^\"]*\"|'[^']*')"), "$1<redacted>")
-+    .replace(Regex("(?im)(authorization\\s*[:=]\\s*)(?:basic|bearer)?\\s*[^\\r\\n,;]+"), "$1<redacted>")
-+    .replace(Regex("(?i)(authorization|cookie|set-cookie|token|api[_-]?key|secret|signature|seed)=([^\\s,;&]+)"), "$1=<redacted>")
-+    .replace(Regex("(?i)([\"']?(?:authorization|cookie|set-cookie|token|api[_-]?key|secret|signature|seed)[\"']?\\s*[:=]\\s*[\"']?)[^\"',}\\s]+"), "$1<redacted>")
-+    .replace(Regex("(?i)(bearer\\s+)[A-Za-z0-9._~+/-]+=*"), "$1<redacted>")
-+
-+class PageSession(val token: String, val expiresAtMs: Long)
-+
-+/**
-+ * Loads the real Mapple page in a WebView and lets the site's own scripts create the session,
-+ * including the Cloudflare Turnstile check if the site asks for one. The page keeps the session
-+ * token in `window.__REQUEST_TOKEN__`; this class only reads it. The page also leaves its (now
-+ * verified) site cookie in the shared cookie store, so later API calls from the app are accepted.
-+ */
-+class SiteSessionLoader(
-+    private val baseUrl: String,
-+    private val client: OkHttpClient,
-+) {
-+
-+    private val handler = Handler(Looper.getMainLooper())
-+
-+    suspend fun load(): PageSession {
-+        val webViewRef = AtomicReference<WebView?>()
-+        val failure = CompletableDeferred<Throwable>()
-+        val creationToken = Any()
-+        val finished = AtomicBoolean(false)
-+        val startedAt = System.nanoTime()
-+        mappleLog("session: start base=${diagnosticUrl(baseUrl)} timeout=${TIMEOUT_MS}ms")
-+
-+        handler.postAtTime(
-+            {
-+                if (!finished.get()) {
-+                    try {
-+                        webViewRef.set(createWebView(failure))
-+                    } catch (e: Throwable) {
-+                        failure.complete(e)
-+                    }
-+                }
-+            },
-+            creationToken,
-+            SystemClock.uptimeMillis(),
-+        )
-+
-+        mappleLog("session: webview-load-start url=${diagnosticUrl(baseUrl)} timeoutMs=$TIMEOUT_MS")
-+        try {
-+            val session = withTimeoutOrNull(TIMEOUT_MS) { poll(webViewRef, failure) }
-+                ?: run {
-+                    mappleLog("session: TIMEOUT elapsed=${(System.nanoTime() - startedAt) / 1_000_000}ms")
-+                    throw Exception(
-+                        "Timed out waiting for Mapple's site check after ${TIMEOUT_MS}ms. " +
-+                            "Open Mapple in WebView once, let the page finish loading, then try again.",
-+                    )
-+                }
-+            mappleLog("session: webview-load-success tokenPresent=${session.token.isNotBlank()} expiresAt=${session.expiresAtMs} elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000}")
-+            syncWebViewCookies()
-+            return session
-+        } finally {
-+            finished.set(true)
-+            handler.removeCallbacksAndMessages(creationToken)
-+            withContext(NonCancellable + Dispatchers.Main.immediate) {
-+                webViewRef.getAndSet(null)?.apply {
-+                    mappleLog("session: webview-cleanup-start url=${diagnosticUrl(url)}")
-+                    stopLoading()
-+                    destroy()
-+                    mappleLog("session: webview-cleanup-complete")
-+                } ?: mappleLog("session: webview-cleanup-skipped reason=not-created")
-+            }
-+        }
-+    }
-+
-+    private fun syncWebViewCookies() {
-+        val url = baseUrl.toHttpUrl()
-+        try {
-+            CookieManager.getInstance().flush()
-+            val cookieHeader = CookieManager.getInstance().getCookie(url.toString()).orEmpty()
-+            val cookies = cookieHeader.split(';').mapNotNull { Cookie.parse(url, it.trim()) }
-+            check(cookies.isNotEmpty()) { "WebView returned no site cookies" }
-+
-+            client.cookieJar.saveFromResponse(url, cookies)
-+            val storedCookies = client.cookieJar.loadForRequest(url)
-+            val transferred = cookies.any { cookie ->
-+                storedCookies.any { stored -> stored.name == cookie.name && stored.value == cookie.value }
-+            }
-+            check(transferred) { "WebView cookies were not transferred to the OkHttp cookie jar" }
-+            mappleLog("session: synced ${cookies.size} WebView cookies to OkHttp")
-+        } catch (error: Exception) {
-+            mappleLog("session: WebView cookie sync failed type=${error::class.simpleName}")
-+            throw IllegalStateException("Mapple session cookie synchronization failed", error)
-+        }
-+    }
-+
-+    private suspend fun poll(ref: AtomicReference<WebView?>, failure: CompletableDeferred<Throwable>): PageSession {
-+        val startNs = System.nanoTime()
-+        var pollCount = 0
-+        while (true) {
-+            pollCount++
-+            if (failure.isCompleted) throw failure.await()
-+            val webView = ref.get()
-+            if (webView != null) {
-+                val parts = evaluate(webView)?.trim('"')?.split('|')
-+                if (parts != null && parts.size == 2 && parts[0].length > 20) {
-+                    val expiresAt = parts[1].toDoubleOrNull()?.toLong() ?: 0L
-+                    if (expiresAt > System.currentTimeMillis()) {
-+                        mappleLog("page session: token-ready polls=$pollCount tokenLength=${parts[0].length} expiresAt=$expiresAt elapsedMs=${(System.nanoTime() - startNs) / 1_000_000}")
-+                        return PageSession(parts[0], expiresAt)
-+                    }
-+                }
-+            }
-+            if (pollCount == 1 || pollCount % 20 == 0) {
-+                mappleLog("page session: waiting polls=$pollCount webViewReady=${webView != null} elapsedMs=${(System.nanoTime() - startNs) / 1_000_000}")
-+            }
-+            delay(POLL_MS)
-+        }
-+    }
-+
-+    private suspend fun evaluate(webView: WebView): String? = suspendCancellableCoroutine { cont ->
-+        handler.post {
-+            try {
-+                webView.evaluateJavascript(READ_SESSION_JS) { cont.resume(it) }
-+            } catch (e: Throwable) {
-+                mappleLogError("session: evaluate-javascript-failed", e)
-+                cont.resume(null)
-+            }
-+        }
-+    }
-+
-+    @SuppressLint("SetJavaScriptEnabled")
-+    private fun createWebView(failure: CompletableDeferred<Throwable>): WebView {
-+        val webView = WebView(applicationContext)
-+
-+        with(webView.settings) {
-+            javaScriptEnabled = true
-+            domStorageEnabled = true
-+        }
-+        // The Turnstile widget runs in a cross-origin iframe and may need its own cookies.
-+        CookieManager.getInstance().apply {
-+            setAcceptCookie(true)
-+            setAcceptThirdPartyCookies(webView, true)
-+        }
-+        mappleLog("webview: userAgent=${webView.settings.userAgentString}")
-+
-+        // An off-screen WebView reports a 0x0 window until it is laid out; widgets dislike that.
-+        val metrics = applicationContext.resources.displayMetrics
-+        webView.measure(
-+            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
-+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
-+        )
-+        webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
-+
-+        webView.webViewClient = object : WebViewClient() {
-+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-+                mappleLog("session: page-start url=${diagnosticUrl(url)} title=${view?.title?.take(100)}")
-+            }
-+
-+            override fun onPageFinished(view: WebView?, url: String?) {
-+                mappleLog("session: page-finished url=${diagnosticUrl(url)} title=${view?.title?.take(100)} progress=${view?.progress}")
-+            }
-+
-+            override fun onReceivedHttpError(
-+                view: WebView?,
-+                request: WebResourceRequest?,
-+                errorResponse: android.webkit.WebResourceResponse?,
-+            ) {
-+                if (request?.isForMainFrame == true || (errorResponse?.statusCode?.let { it in 400..599 } == true)) {
-+                    mappleLog(
-+                        "session: HTTP ${errorResponse?.statusCode} main=${request?.isForMainFrame} " +
-+                            "url=${diagnosticUrl(request?.url?.toString())}",
-+                    )
-+                }
-+            }
-+
-+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-+                mappleLog(
-+                    "session: web-error main=${request?.isForMainFrame} code=${error?.errorCode} " +
-+                        "description=${diagnosticError(error?.description?.toString())} " +
-+                        "url=${diagnosticUrl(request?.url?.toString())}",
-+                )
-+                if (request?.isForMainFrame == true) {
-+                    failure.complete(
-+                        Exception(
-+                            "Mapple page failed to load (WebView ${error?.errorCode}): " +
-+                                diagnosticError(error?.description?.toString()),
-+                        ),
-+                    )
-+                }
-+            }
-+
-+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-+                mappleLog("session: renderer-gone crashed=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}")
-+                failure.complete(Exception("Mapple WebView process crashed"))
-+                return true
-+            }
-+        }
-+
-+        webView.loadUrl("$baseUrl/")
-+        return webView
-+    }
-+
-+    private companion object {
-+        const val TIMEOUT_MS = 60_000L
-+        const val POLL_MS = 500L
-+
-+        // Returns "token|expiresAtMillis", or "" until the page has its session.
-+        const val READ_SESSION_JS =
-+            "(function(){var t=window.__REQUEST_TOKEN__,e=window.__REQUEST_TOKEN_EXPIRES_AT__;" +
-+                "return (typeof t==='string'&&typeof e==='number')?(t+'|'+e):'';})()"
-+    }
-+}
-+
-+
-+/**
-+ * Rejects non-public destinations before a URL is handed to a WebView or media parser.
-+ * The media OkHttp client also checks the connected socket address, which closes the
-+ * DNS-rebinding gap for requests made through that client.
-+ */
-+internal fun isSafePublicHttpUrl(rawUrl: String): Boolean = runCatching {
-+    val uri = URI(rawUrl)
-+    val uriHost = uri.host?.takeIf { it.isNotBlank() } ?: return@runCatching false
-+    if (uri.scheme !in listOf("http", "https") ||
-+        uri.userInfo != null || uri.port > 65535
-+    ) {
-+        return@runCatching false
-+    }
-+    val host = uriHost.removePrefix("[").removeSuffix("]")
-+    val addresses = InetAddress.getAllByName(host)
-+    addresses.isNotEmpty() && addresses.all(::isPublicNetworkAddress)
-+}.getOrDefault(false)
-+
-+internal fun isPublicNetworkAddress(address: InetAddress): Boolean {
-+    if (address.isAnyLocalAddress || address.isLoopbackAddress ||
-+        address.isLinkLocalAddress || address.isSiteLocalAddress ||
-+        address.isMulticastAddress
-+    ) return false
-+
-+    val bytes = address.address.map { it.toInt() and 0xFF }
-+    return if (address is Inet4Address) {
-+        val a = bytes[0]
-+        val b = bytes[1]
-+        when {
-+            a == 0 || a == 10 || a == 127 -> false
-+            a == 100 && b in 64..127 -> false // Shared address space (100.64/10)
-+            a == 169 && b == 254 -> false
-+            a == 172 && b in 16..31 -> false
-+            a == 192 && b == 0 -> false
-+            a == 192 && b == 168 -> false
-+            a == 198 && b in 18..19 -> false // Benchmarking
-+            a >= 224 -> false
-+            else -> true
-+        }
-+    } else {
-+        // IPv6 unique-local fc00::/7 and IPv4-mapped/compatible forms.
-+        val first = bytes.firstOrNull() ?: return false
-+        if ((first and 0xFE) == 0xFC) return false
-+        val mappedV4 = bytes.size == 16 && bytes.take(10).all { it == 0 } &&
-+            bytes[10] == 0xFF && bytes[11] == 0xFF
-+        if (mappedV4) {
-+            val v4 = InetAddress.getByAddress(bytes.takeLast(4).map { it.toByte() }.toByteArray())
-+            return isPublicNetworkAddress(v4)
-+        }
-+        if (bytes.take(12).all { it == 0 }) return false
-+        true
-+    }
-+}
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
+index 4e408b63c..a6fb7896e 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-@@ -1,819 +1,3000 @@
--package eu.kanade.tachiyomi.animeextension.en.mapple
--
--import android.content.SharedPreferences
--import android.text.InputType
--import androidx.preference.PreferenceScreen
--import aniyomi.lib.playlistutils.PlaylistUtils
--import eu.kanade.tachiyomi.animeextension.BuildConfig
--import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
--import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
--import eu.kanade.tachiyomi.animesource.model.AnimesPage
--import eu.kanade.tachiyomi.animesource.model.Hoster
--import eu.kanade.tachiyomi.animesource.model.SAnime
--import eu.kanade.tachiyomi.animesource.model.SEpisode
--import eu.kanade.tachiyomi.animesource.model.Track
--import eu.kanade.tachiyomi.animesource.model.Video
--import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
--import keiyoushi.annotation.Source
--import keiyoushi.network.get
--import keiyoushi.network.post
--import keiyoushi.utils.addEditTextPreference
--import keiyoushi.utils.addListPreference
--import keiyoushi.utils.addSetPreference
--import keiyoushi.utils.delegate
--import keiyoushi.utils.firstInstance
--import keiyoushi.utils.firstInstanceOrNull
--import keiyoushi.utils.getPreferencesLazy
--import keiyoushi.utils.jsonInstance
--import keiyoushi.utils.parallelCatchingFlatMap
--import keiyoushi.utils.parallelMap
--import keiyoushi.utils.parallelMapNotNull
--import keiyoushi.utils.parseAs
--import keiyoushi.utils.toJsonRequestBody
--import keiyoushi.utils.tryParse
--import kotlinx.coroutines.Dispatchers
--import kotlinx.coroutines.currentCoroutineContext
--import kotlinx.coroutines.ensureActive
--import kotlinx.coroutines.withContext
--import kotlinx.serialization.Serializable
--import kotlinx.serialization.encodeToString
--import kotlinx.serialization.json.Json
--import okhttp3.Headers
--import okhttp3.HttpUrl
--import okhttp3.HttpUrl.Companion.toHttpUrl
--import okhttp3.Request
--import okhttp3.Response
--import java.security.MessageDigest
--import java.text.SimpleDateFormat
--import java.util.Date
--import java.util.Locale
--import kotlin.comparisons.thenByDescending
--import kotlin.coroutines.cancellation.CancellationException
--
--@Source
--abstract class Mapple :
--    AnimeHttpSource(),
--    ConfigurableAnimeSource {
--
--    private val preferences: SharedPreferences by getPreferencesLazy {
--        clearOldPrefs()
--    }
--
--    private val apiUrl = "https://api.themoviedb.org/3"
--    private val subtitleApi = "https://sub.wyzie.io"
--
--    override val supportsLatest = true
--
--    private val customJson by lazy { Json { explicitNulls = false } }
--
--    private val EpisodeData.tvSlug: String
--        get() = if (type == "tv") "$season-$episode" else ""
--
--    private val playlistUtils by lazy { PlaylistUtils(client, headers) }
--
--    private val apiKey: String
--        get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
--
--    private val wyzieApiKey: String
--        get() = preferences.wyzieKeyPref.trim().ifBlank { WYZIE_API_KEY }
--
--    @Serializable
--    private class HosterInternalData(
--        val hosterKey: String,
--        val requestToken: String,
--        val playbackToken: String,
--        val episodeData: EpisodeData,
--    )
--
--    // ============================== Popular ===============================
--
--    override suspend fun getPopularAnime(page: Int): AnimesPage {
--        val url = apiUrl.toHttpUrl().newBuilder().apply {
--            addPathSegment("trending")
--            addPathSegment("all")
--            addPathSegment("week")
--            addQueryParameter("api_key", apiKey)
--            addQueryParameter("language", "en-US")
--            addQueryParameter("page", page.toString())
--        }.build()
--        return parseMediaPage(client.get(url))
--    }
--
--    // =============================== Latest ===============================
--
--    override suspend fun getLatestUpdates(page: Int): AnimesPage {
--        val types = if (preferences.latestPref == "movie") listOf("movie", "tv") else listOf("tv", "movie")
--
--        val results = types.parallelMap { mediaType ->
--            runCatching {
--                latestUpdatesParse(client.get(latestUpdatesUrl(page, mediaType)))
--            }
--        }
--        val animePages = results.mapNotNull { it.getOrNull() }
--        if (animePages.isEmpty()) {
--            results.first().exceptionOrNull()?.let { throw it }
--        }
--        return animePages.let { animePages ->
--            val animes = animePages.flatMap { it.animes }
--            val hasNextPage = animePages.any { it.hasNextPage }
--            AnimesPage(animes, hasNextPage)
--        }
--    }
--
--    override fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
--
--    private fun latestUpdatesUrl(page: Int, mediaType: String): HttpUrl {
--        val date = dateFormat.format(Date())
--        return apiUrl.toHttpUrl().newBuilder().apply {
--            addPathSegment("discover")
--            addPathSegment(mediaType)
--            addQueryParameter("api_key", apiKey)
--            addQueryParameter("language", "en-US")
--            addQueryParameter("sort_by", "primary_release_date.desc")
--            addQueryParameter("page", page.toString())
--            addQueryParameter("vote_count.gte", "50")
--            addQueryParameter("primary_release_date.lte", date)
--        }.build()
--    }
--
--    override fun latestUpdatesParse(response: Response): AnimesPage = parseMediaPage(response)
--
--    // =============================== Search ===============================
--
--    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
--        if (query.isNotBlank()) {
--            val types = if (preferences.latestPref == "movie") listOf("movie", "tv") else listOf("tv", "movie")
--
--            val pageDtos = types.parallelMapNotNull { mediaType ->
--                runCatching {
--                    client.get(searchAnimeUrl(page, query, mediaType)).parseAs<PageDto<MediaItemDto>>()
--                }.getOrNull()
--            }
--
--            // Combine, sort by popularity, then convert to SAnime
--            val animes = pageDtos.flatMap { it.results }
--                .sortedByDescending { it.popularity ?: 0.0 }
--                .map { it.toSAnime() }
--
--            val hasNextPage = pageDtos.any { it.page < it.totalPages }
--
--            return AnimesPage(animes, hasNextPage)
--        } else {
--            return parseMediaPage(client.get(filterSearchUrl(page, filters)))
--        }
--    }
--
--    private fun searchAnimeUrl(page: Int, query: String, mediaType: String): HttpUrl = apiUrl.toHttpUrl().newBuilder().apply {
--        addPathSegment("search")
--        addPathSegment(mediaType)
--        addQueryParameter("api_key", apiKey)
--        addQueryParameter("language", "en-US")
--        addQueryParameter("page", page.toString())
--        addQueryParameter("query", query)
--    }.build()
--
--    private fun filterSearchUrl(page: Int, filters: AnimeFilterList): HttpUrl {
--        val type = filters.firstInstanceOrNull<Filters.TypeFilter>()?.state?.let {
--            if (it == 0) "movie" else "tv"
--        } ?: "movie"
--        val sortFilter = filters.firstInstance<Filters.SortFilter>()
--        val sortBy = sortFilter.state?.run {
--            when (index) {
--                0 -> "popularity"
--                1 -> "vote_average"
--                else -> if (type == "movie") "primary_release_date" else "first_air_date"
--            } + if (ascending) ".asc" else ".desc"
--        } ?: "popularity.desc"
--
--        val genreMap = if (type == "movie") Filters.MOVIE_GENRE_MAP else Filters.TV_GENRE_MAP
--        val genres = filters.firstInstance<Filters.GenreFilter>()
--            .state.filter { it.state }.mapNotNull { genreMap[it.name] }.joinToString(",")
--
--        val providers = filters.firstInstanceOrNull<Filters.WatchProviderFilter>()
--            ?.state
--            ?.filter { it.state }
--            ?.joinToString("|") { it.id }
--            .orEmpty()
--
--        return apiUrl.toHttpUrl().newBuilder().apply {
--            addPathSegment("discover")
--            addPathSegment(type)
--            addQueryParameter("api_key", apiKey)
--            addQueryParameter("sort_by", sortBy)
--            addQueryParameter("language", "en-US")
--            addQueryParameter("page", page.toString())
--            if (genres.isNotBlank()) addQueryParameter("with_genres", genres)
--            if (providers.isNotBlank()) {
--                addQueryParameter("with_watch_providers", providers)
--                addQueryParameter("watch_region", "US")
--            }
--        }.build()
--    }
--
--    // ============================== Filters ===============================
--    override fun getFilterList(): AnimeFilterList = Filters.getFilterList()
--
--    // ============================== Details ===============================
--
--    override fun getAnimeUrl(anime: SAnime): String = baseUrl + anime.url
--
--    override suspend fun getAnimeDetails(anime: SAnime): SAnime {
--        val (type, id) = animeUrlToId(anime)
--        val response = client.get(animeDetailsUrl(type, id))
--
--        return try {
--            if (type == "movie") movieDetailsParse(response) else tvDetailsParse(response)
--        } catch (e: CancellationException) {
--            throw e
--        } catch (e: Exception) {
--            throw Exception("Failed to parse details. The API might have returned an error page.", e)
--        }
--    }
--    private fun animeUrlToId(anime: SAnime): Pair<String, String> = animeUrlRegex.find(anime.url)?.let { matchResult ->
--        val type = matchResult.groupValues[1]
--        val rawId = matchResult.groupValues[2]
--        type to rawId
--    } ?: throw IllegalArgumentException("Invalid anime URL: ${anime.url}")
--
--    private fun animeDetailsUrl(type: String, id: String): HttpUrl = apiUrl.toHttpUrl().newBuilder().apply {
--        addPathSegment(type)
--        addPathSegment(id)
--        addQueryParameter("api_key", apiKey)
--        addQueryParameter("append_to_response", "external_ids")
--    }.build()
--    private fun movieDetailsParse(response: Response): SAnime = response.parseAs<MovieDetailDto>().toSAnime()
--
--    private fun tvDetailsParse(response: Response): SAnime = response.parseAs<TvDetailDto>().toSAnime()
--
--    // ========================== Related Titles ============================
--
--    override suspend fun getRelatedAnimeList(
--        anime: SAnime,
--        exceptionHandler: (Throwable) -> Unit,
--        pushResults: suspend (relatedAnime: Pair<String, List<SAnime>>, completed: Boolean) -> Unit,
--    ) {
--        try {
--            val animes = client.get(relatedAnimeUrl(anime))
--                .parseAs<PageDto<MediaItemDto>>()
--                .results
--                .map { it.toSAnime() }
--            pushResults("Related" to animes, true)
--        } catch (e: CancellationException) {
--            throw e
--        } catch (e: Exception) {
--            exceptionHandler(e)
--        }
--    }
--
--    private fun relatedAnimeUrl(anime: SAnime): HttpUrl {
--        val (type, id) = animeUrlToId(anime)
--        return apiUrl.toHttpUrl().newBuilder().apply {
--            addPathSegment(type)
--            addPathSegment(id)
--            addPathSegment("recommendations")
--            addQueryParameter("api_key", apiKey)
--            addQueryParameter("page", "1")
--        }.build()
--    }
--
--    // ============================== Episodes ==============================
--    @Serializable
--    private class EpisodeData(
--        val title: String,
--        val year: String,
--        val tmdbId: String,
--        val season: String? = null,
--        val episode: String? = null,
--        val type: String,
--    )
--
--    override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> {
--        val (type, tmdbId) = animeUrlToId(anime)
--        val response = client.get(animeDetailsUrl(type, tmdbId))
--        return if (type == "tv") {
--            val tv = response.parseAs<TvDetailDto>()
--            tv.seasons
--                .filter { it.seasonNumber > 0 }
--                .parallelCatchingFlatMap { season ->
--                    val seasonUrl = "$apiUrl/tv/${tv.id}/season/${season.seasonNumber}".toHttpUrl()
--                        .newBuilder()
--                        .addQueryParameter("api_key", apiKey)
--                        .build()
--                    val seasonDetail = client.get(seasonUrl).parseAs<TvSeasonDetailDto>()
--                    seasonDetail.episodes.map { episode ->
--                        val extraData = EpisodeData(
--                            title = tv.name,
--                            year = tv.firstAirDate?.take(4) ?: "",
--                            tmdbId = tv.id.toString(),
--                            season = season.seasonNumber.toString(),
--                            episode = episode.episodeNumber.toString(),
--                            type = "tv",
--                        )
--                        val extraDataEncoded = jsonInstance.encodeToString(extraData)
--                        SEpisode.create().apply {
--                            name = "S${season.seasonNumber} E${episode.episodeNumber} - ${episode.name}"
--                            episode_number = episode.episodeNumber.toFloat()
--                            scanlator = "Season ${season.seasonNumber}"
--                            date_upload = dateFormat.tryParse(episode.airDate)
--                            url = "tv/$tmdbId/${season.seasonNumber}/${episode.episodeNumber}#$extraDataEncoded"
--                        }
--                    }
--                }
--                .sortedWith(
--                    compareByDescending<SEpisode> { it.scanlator?.substringAfter(" ")?.toIntOrNull() }
--                        .thenByDescending { it.episode_number },
--                )
--        } else {
--            val movie = response.parseAs<MovieDetailDto>()
--            val extraData = EpisodeData(
--                title = movie.title,
--                year = movie.releaseDate?.take(4) ?: "",
--                tmdbId = movie.id.toString(),
--                type = "movie",
--            )
--            val extraDataEncoded = jsonInstance.encodeToString(extraData)
--            listOf(
--                SEpisode.create().apply {
--                    name = "Movie"
--                    episode_number = 1.0f
--                    date_upload = dateFormat.tryParse(movie.releaseDate)
--                    url = "movie/$tmdbId#$extraDataEncoded"
--                },
--            )
--        }
--    }
--    private fun buildApiHeaders(): Headers = headers.newBuilder()
--        .add("Content-Type", "application/json")
--        .add("Accept", "*/*")
--        .add("Origin", baseUrl)
--        .add("Referer", "$baseUrl/")
--        .build()
--
--    private fun buildStreamHeaders(): Headers = headers.newBuilder()
--        .add("Referer", "$baseUrl/")
--        .add("Origin", baseUrl)
--        .add("Accept", "*/*")
--        .add("Accept-Language", "en-US,en;q=0.9")
--        .add("User-Agent", DEFAULT_USER_AGENT)
--        .build()
--
--    // ============================ Video Links =============================
--    override suspend fun getVideoList(hoster: Hoster): List<Video> {
--        val data = jsonInstance.decodeFromString<HosterInternalData>(hoster.internalData)
--        val apiHeaders = buildApiHeaders()
--        val streamHeaders = buildStreamHeaders()
--
--        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
--        val subtitles = getSubtitles(data.episodeData)
--
--        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
--    }
--
--    private suspend fun resolveStreamUrl(
--        data: HosterInternalData,
--        apiHeaders: Headers,
--        streamHeaders: Headers,
--    ): String? {
--        val encryptPayload = EncryptRequest(
--            data = EncryptPayload(
--                mediaId = data.episodeData.tmdbId.toInt(),
--                mediaType = data.episodeData.type,
--                tvSlug = data.episodeData.tvSlug,
--                source = data.hosterKey,
--            ),
--            endpoint = "stream-encrypted",
--            requestToken = data.requestToken,
--        )
--
--        val encryptResponse = runCatching {
--            client.post(
--                "$baseUrl/api/encrypt",
--                apiHeaders,
--                encryptPayload.toJsonRequestBody(),
--            ).parseAs<EncryptResponse>()
--        }.onFailure {
--            if (it is CancellationException) throw it
--        }.getOrNull() ?: return null
--
--        val streamRequestUrl = (
--            baseUrl.toHttpUrl().resolve(encryptResponse.url) ?: return null
--            ).newBuilder()
--            .addQueryParameter("requestToken", data.requestToken)
--            .addQueryParameter("token", data.playbackToken)
--            .build()
--
--        val streamResponse = runCatching {
--            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
--        }.getOrNull()
--
--        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
--    }
--    private fun extractVideos(
--        hoster: Hoster,
--        streamUrl: String,
--        streamHeaders: Headers,
--        subtitles: List<Track>,
--    ): List<Video> = playlistUtils.extractFromHls(
--        playlistUrl = streamUrl,
--        videoNameGen = { quality -> "${hoster.hosterName} - $quality" },
--        subtitleList = subtitles,
--        masterHeaders = streamHeaders,
--        videoHeaders = streamHeaders,
--    )
--
--    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
--        val extraDataEncoded = episode.url.substringAfter('#', "")
--        val episodeData = jsonInstance.decodeFromString<EpisodeData>(extraDataEncoded)
--
--        val requestToken = getRequestToken()
--        val playbackToken = getPlaybackToken(episodeData, requestToken)
--
--        return HOSTERS.map { hosterEntry ->
--            val internalData = jsonInstance.encodeToString(
--                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
--            )
--            Hoster(
--                hosterName = hosterEntry.name,
--                internalData = internalData,
--            )
--        }
--    }
--
--    override fun List<Hoster>.sortHosters(): List<Hoster> {
--        val hosterSelection = preferences.hostersPref
--        val preferredServer = preferences.serverPref
--
--        val enabled = filter { it.hosterName in hosterSelection }
--
--        return if (preferredServer in hosterSelection) {
--            val priority = enabled.firstOrNull { it.hosterName == preferredServer }
--            val others = enabled.filter { it.hosterName != preferredServer }
--            listOfNotNull(priority) + others
--        } else {
--            enabled
--        }
--    }
--
--    override fun List<Video>.sortVideos(): List<Video> {
--        val quality = preferences.qualityPref
--        val qualityValues = QUALITY_VALUES.reversed()
--
--        return sortedWith(
--            compareByDescending<Video> { it.videoTitle.contains(quality) }
--                .thenByDescending { video -> qualityValues.indexOfFirst { video.videoTitle.contains(it) } },
--        )
--    }
--
--    private suspend fun getSubtitles(data: EpisodeData): List<Track> {
--        val url = if (data.type == "movie") {
--            "$subtitleApi/search?id=${data.tmdbId}"
--        } else {
--            "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
--        }
--
--        val subUrl = url.toHttpUrl().newBuilder().apply {
--            addQueryParameter("key", wyzieApiKey)
--        }.build()
--
--        return try {
--            val subLimit = preferences.subLimitPref.toIntOrNull() ?: PREF_SUB_LIMIT_DEFAULT.toInt()
--            val preferredSubLang = preferences.subLangPref
--
--            val subtitles = client.get(subUrl).parseAs<List<SubtitleDto>>()
--            subtitles
--                .take(subLimit)
--                .map { sub ->
--                    val langLabel = if (sub.isHearingImpaired) "${sub.language} (CC)" else sub.language
--                    Track(sub.url, langLabel)
--                }
--                .sortedByDescending { preferredSubLang.let(it.lang::startsWith) }
--        } catch (_: Exception) {
--            emptyList()
--        }
--    }
--
--    private suspend fun getPlaybackToken(
--        episodeData: EpisodeData,
--        requestToken: String,
--    ): String {
--        val initPayload = PlaybackInitRequest(
--            mediaId = episodeData.tmdbId.toInt(),
--            mediaType = episodeData.type,
--            tvSlug = episodeData.tvSlug,
--            requestToken = requestToken,
--        )
--
--        val apiHeaders = headers.newBuilder()
--            .set("Content-Type", "application/json")
--            .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
--            .set("Accept-Language", "en-US,en;q=0.9")
--            .set("Origin", baseUrl)
--            .set("Referer", "$baseUrl/")
--            .build()
--
--        // First call: get challenge
--        val challengeResponse = client.post(
--            "$baseUrl/api/playback-init",
--            apiHeaders,
--            initPayload.toJsonRequestBody(customJson),
--        ).parseAs<PlaybackInitResponse>()
--
--        if (challengeResponse.success && challengeResponse.token != null) {
--            // No PoW required
--            return challengeResponse.token
--        }
--
--        if (!challengeResponse.requiresPow || challengeResponse.pow == null) {
--            throw Exception("Playback init failed: ${challengeResponse.success}")
--        }
--
--        // Solve PoW
--        val pow = challengeResponse.pow
--        val nonce = solvePow(pow.challenge, pow.difficulty)
--
--        // Second call: with solved PoW
--        val powPayload = initPayload.copy(
--            pow = PowSolution(
--                challengeId = pow.challengeId,
--                nonce = nonce,
--            ),
--        )
--
--        val tokenResponse = client.post(
--            "$baseUrl/api/playback-init",
--            apiHeaders,
--            powPayload.toJsonRequestBody(customJson),
--        ).parseAs<PlaybackInitResponse>()
--
--        if (!tokenResponse.success || tokenResponse.token == null) {
--            throw Exception("Playback init (with PoW) failed")
--        }
--
--        return tokenResponse.token
--    }
--
--    /**
--     * Calls the /api/request-token API and extracts the requestToken from the token response.
--     */
--    private suspend fun getRequestToken(): String = client.post(
--        "$baseUrl/api/request-token",
--        headers,
--        "".toJsonRequestBody(),
--    ).parseAs<RequestTokenResponse>().token
--
--    private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
--        val digest = MessageDigest.getInstance("SHA-256")
--        val challengeBytes = challenge.toByteArray(Charsets.UTF_8)
--        val hash = ByteArray(32)
--        var nonce = 0L
--        val maxAttempts = 50_000_000L // Matched to Web Worker cap
--
--        while (nonce < maxAttempts) {
--            if (nonce % 10_000L == 0L) {
--                currentCoroutineContext().ensureActive()
--            }
--
--            digest.reset()
--            digest.update(challengeBytes)
--            digest.update(nonce.toString().toByteArray(Charsets.UTF_8))
--            digest.digest(hash, 0, 32) // Writes into buffer without allocating
--
--            if (countLeadingZeroBits(hash) >= difficulty) {
--                return@withContext nonce.toString()
--            }
--            nonce++
--        }
--        throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
--    }
--
--    private fun countLeadingZeroBits(bytes: ByteArray): Int {
--        var count = 0
--        for (byte in bytes) {
--            val unsigned = byte.toInt() and 0xFF
--            if (unsigned == 0) {
--                count += 8
--            } else {
--                for (bit in 7 downTo 0) {
--                    if (unsigned and (1 shl bit) != 0) {
--                        return count
--                    }
--                    count++
--                }
--            }
--        }
--        return count
--    }
--
--    // ============================== Settings ==============================
--    private val SharedPreferences.latestPref by preferences.delegate(PREF_LATEST_KEY, PREF_LATEST_DEFAULT)
--    private val SharedPreferences.qualityPref by preferences.delegate(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)
--    private val SharedPreferences.subLangPref by preferences.delegate(PREF_SUB_KEY, PREF_SUB_DEFAULT)
--    private val SharedPreferences.subLimitPref by preferences.delegate(PREF_SUB_LIMIT_KEY, PREF_SUB_LIMIT_DEFAULT)
--    private val SharedPreferences.serverPref by preferences.delegate(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)
--    private val SharedPreferences.hostersPref by preferences.delegate(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)
--    private val SharedPreferences.tmdbKeyPref by preferences.delegate(PREF_TMDB_KEY_KEY, PREF_TMDB_KEY_DEFAULT)
--    private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
--
--    private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
--        val hosterNames = HOSTERS.map { it.name }
--        val hostToggle = getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)!!
--        val invalidHosters = hostToggle.any { it !in hosterNames }
--
--        if (invalidHosters) {
--            edit()
--                .putStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)
--                .putString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)
--                .apply()
--        }
--        return this
--    }
--
--    override fun setupPreferenceScreen(screen: PreferenceScreen) {
--        screen.addListPreference(
--            key = PREF_LATEST_KEY,
--            title = "Preferred 'Latest' Page",
--            entries = listOf("Movies", "TV Shows"),
--            entryValues = listOf("movie", "tv"),
--            default = PREF_LATEST_DEFAULT,
--            summary = "%s",
--        )
--
--        screen.addListPreference(
--            key = PREF_QUALITY_KEY,
--            title = "Preferred Quality",
--            entries = QUALITY_ENTRIES,
--            entryValues = QUALITY_VALUES,
--            default = PREF_QUALITY_DEFAULT,
--            summary = "%s",
--        )
--
--        screen.addListPreference(
--            key = PREF_SUB_KEY,
--            title = "Preferred Subtitle Language",
--            entries = SUB_LANGS.map { it.second },
--            entryValues = SUB_LANGS.map { it.first },
--            default = PREF_SUB_DEFAULT,
--            summary = "%s",
--        )
--
--        screen.addEditTextPreference(
--            key = PREF_SUB_LIMIT_KEY,
--            title = "Subtitle Search Limit",
--            summary = "Limit the number of subtitles fetched.\nCurrent: ${preferences.subLimitPref}",
--            getSummary = { "Limit the number of subtitles fetched.\nCurrent: $it" },
--            default = PREF_SUB_LIMIT_DEFAULT,
--            inputType = InputType.TYPE_CLASS_NUMBER,
--            onChange = { _, newValue ->
--                val newAmount = newValue.toIntOrNull()
--                (newAmount != null && newAmount >= 0)
--            },
--        )
--
--        screen.addEditTextPreference(
--            key = PREF_TMDB_KEY_KEY,
--            title = "Custom TMDB API Key",
--            summary = "Overrides the built-in TMDB API key. Leave blank to use the default.\n" +
--                "Status: ${if (preferences.tmdbKeyPref.isBlank()) "Using default key" else "Using custom key"}",
--            getSummary = {
--                "Overrides the built-in TMDB API key. Leave blank to use the default.\n" +
--                    "Status: ${if (it.isBlank()) "Using default key" else "Using custom key"}"
--            },
--            default = PREF_TMDB_KEY_DEFAULT,
--            inputType = InputType.TYPE_CLASS_TEXT,
--            onChange = { _, _ -> true },
--        )
--
--        screen.addEditTextPreference(
--            key = PREF_WYZIE_KEY_KEY,
--            title = "Custom Wyzie API Key",
--            summary = "Overrides the built-in subtitle API key. Leave blank to use the default.\n" +
--                "Status: ${if (preferences.wyzieKeyPref.isBlank()) "Using default key" else "Using custom key"}",
--            getSummary = {
--                "Overrides the built-in subtitle API key. Leave blank to use the default.\n" +
--                    "Status: ${if (it.isBlank()) "Using default key" else "Using custom key"}"
--            },
--            default = PREF_WYZIE_KEY_DEFAULT,
--            inputType = InputType.TYPE_CLASS_TEXT,
--            onChange = { _, _ -> true },
--        )
--
--        val hosterNames = HOSTERS.map { it.name }
--
--        screen.addListPreference(
--            key = PREF_SERVER_KEY,
--            title = "Preferred Server",
--            entries = hosterNames,
--            entryValues = hosterNames,
--            default = PREF_SERVER_DEFAULT,
--            summary = "%s",
--        )
--
--        screen.addSetPreference(
--            key = PREF_HOSTERS_KEY,
--            title = "Enable/Disable Hosts",
--            summary = "Select which video hosts to show in the episode list",
--            entries = hosterNames,
--            entryValues = hosterNames,
--            default = DEFAULT_ENABLED_HOSTERS,
--        )
--    }
--
--    // ============================= Utilities ==============================
--    private fun parseMediaPage(response: Response): AnimesPage {
--        val pageDto = response.parseAs<PageDto<MediaItemDto>>()
--        val hasNextPage = pageDto.page < pageDto.totalPages
--        val animeList = pageDto.results.map { it.toSAnime() }
--        return AnimesPage(animeList, hasNextPage)
--    }
--
--    override fun animeDetailsParse(response: Response): SAnime = throw UnsupportedOperationException("Not used")
--    override fun animeDetailsRequest(anime: SAnime): Request = throw UnsupportedOperationException("Not used")
--    override fun episodeListParse(response: Response): List<SEpisode> = throw UnsupportedOperationException("Not used")
--    override fun hosterListParse(response: Response): List<Hoster> = throw UnsupportedOperationException("Not used")
--    override fun popularAnimeRequest(page: Int): Request = throw UnsupportedOperationException("Not used")
--    override fun popularAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException("Not used")
--    override fun relatedAnimeListRequest(anime: SAnime): Request = throw UnsupportedOperationException("Not used")
--    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request = throw UnsupportedOperationException("Not used")
--    override fun searchAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException("Not used")
--    override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException("Not used")
--    override fun videoListParse(response: Response, hoster: Hoster): List<Video> = throw UnsupportedOperationException("Not used")
--
--    companion object {
--        private val dateFormat get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
--        private val animeUrlRegex = Regex("""/(tv|movie)/(\d+)""")
--
--        private const val TMDB_API_KEY = BuildConfig.TMDB_API
--
--        private const val WYZIE_API_KEY = BuildConfig.WYZIE_API
--
--        private const val PREF_LATEST_KEY = "pref_latest"
--        private const val PREF_LATEST_DEFAULT = "movie"
--
--        private const val PREF_QUALITY_KEY = "pref_quality"
--        private const val PREF_QUALITY_DEFAULT = "1080"
--        private val QUALITY_ENTRIES = listOf("2160p (4k)", "1080p", "720p", "480p", "360p")
--        private val QUALITY_VALUES = listOf("2160", "1080", "720", "480", "360")
--
--        private const val PREF_SUB_KEY = "pref_sub"
--        private const val PREF_SUB_DEFAULT = "en"
--
--        private const val PREF_SUB_LIMIT_KEY = "pref_sub_limit"
--        private const val PREF_SUB_LIMIT_DEFAULT = "35"
--        private const val PREF_TMDB_KEY_KEY = "pref_tmdb_key"
--        private const val PREF_TMDB_KEY_DEFAULT = ""
--
--        private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
--        private const val PREF_WYZIE_KEY_DEFAULT = ""
--        private const val DEFAULT_USER_AGENT =
--            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36"
--        private class HosterEntry(val name: String, val key: String)
--        private val HOSTERS = listOf(
--            HosterEntry("Zeus", "mapple"),
--            HosterEntry("Poseidon", "s25"),
--            HosterEntry("Athena", "s2"),
--            HosterEntry("Apollo", "s19"),
--            HosterEntry("Artemis", "s13"),
--            HosterEntry("Hermes", "s26"),
--            HosterEntry("Hera", "s4"),
--            HosterEntry("Ares", "s24"),
--            HosterEntry("Aphrodite", "s6"),
--            HosterEntry("Hephaestus", "s15"),
--            HosterEntry("Demeter", "s7"),
--            HosterEntry("Dionysus", "s8"),
--            HosterEntry("Hestia", "s3"),
--            HosterEntry("Hades", "s16"),
--            HosterEntry("Persephone", "s12"),
--            HosterEntry("Nike", "s5"),
--            HosterEntry("Atlas", "s1"),
--            HosterEntry("Prometheus", "s10"),
--        )
--
--        private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
--
--        private const val PREF_SERVER_KEY = "preferred_server_v1"
--        private val PREF_SERVER_DEFAULT = HOSTERS.first().name
--
--        private const val PREF_HOSTERS_KEY = "hoster_selection"
--
--        private val SUB_LANGS = listOf(
--            Pair("ar", "Arabic"),
--            Pair("bn", "Bengali"),
--            Pair("zh", "Chinese"),
--            Pair("en", "English"),
--            Pair("fr", "French"),
--            Pair("de", "German"),
--            Pair("hi", "Hindi"),
--            Pair("id", "Indonesian"),
--            Pair("it", "Italian"),
--            Pair("ja", "Japanese"),
--            Pair("ko", "Korean"),
--            Pair("fa", "Persian"),
--            Pair("pt", "Portuguese"),
--            Pair("ru", "Russian"),
--            Pair("es", "Spanish"),
--            Pair("tr", "Turkish"),
--            Pair("ur", "Urdu"),
--            Pair("vi", "Vietnamese"),
--        )
--    }
--}
-+package eu.kanade.tachiyomi.animeextension.en.mapple
-+
-+import android.content.SharedPreferences
-+import android.text.InputType
+@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.en.mapple
+ 
+ import android.content.SharedPreferences
+ import android.text.InputType
 +import android.util.Base64
-+import androidx.preference.PreferenceScreen
-+import aniyomi.lib.playlistutils.PlaylistUtils
-+import eu.kanade.tachiyomi.animeextension.BuildConfig
-+import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
-+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
-+import eu.kanade.tachiyomi.animesource.model.AnimesPage
-+import eu.kanade.tachiyomi.animesource.model.Hoster
-+import eu.kanade.tachiyomi.animesource.model.SAnime
-+import eu.kanade.tachiyomi.animesource.model.SEpisode
-+import eu.kanade.tachiyomi.animesource.model.Track
-+import eu.kanade.tachiyomi.animesource.model.Video
-+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+ import androidx.preference.PreferenceScreen
+ import aniyomi.lib.playlistutils.PlaylistUtils
+ import eu.kanade.tachiyomi.animeextension.BuildConfig
+@@ -14,6 +15,7 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
+ import eu.kanade.tachiyomi.animesource.model.Track
+ import eu.kanade.tachiyomi.animesource.model.Video
+ import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 +import eu.kanade.tachiyomi.network.await
-+import keiyoushi.annotation.Source
-+import keiyoushi.network.get
-+import keiyoushi.network.post
-+import keiyoushi.utils.addEditTextPreference
-+import keiyoushi.utils.addListPreference
-+import keiyoushi.utils.addSetPreference
-+import keiyoushi.utils.delegate
-+import keiyoushi.utils.firstInstance
-+import keiyoushi.utils.firstInstanceOrNull
-+import keiyoushi.utils.getPreferencesLazy
-+import keiyoushi.utils.jsonInstance
-+import keiyoushi.utils.parallelCatchingFlatMap
-+import keiyoushi.utils.parallelMap
-+import keiyoushi.utils.parallelMapNotNull
-+import keiyoushi.utils.parseAs
+ import keiyoushi.annotation.Source
+ import keiyoushi.network.get
+ import keiyoushi.network.post
+@@ -29,28 +31,45 @@ import keiyoushi.utils.parallelCatchingFlatMap
+ import keiyoushi.utils.parallelMap
+ import keiyoushi.utils.parallelMapNotNull
+ import keiyoushi.utils.parseAs
 +import keiyoushi.utils.rc4
-+import keiyoushi.utils.toJsonRequestBody
-+import keiyoushi.utils.tryParse
+ import keiyoushi.utils.toJsonRequestBody
+ import keiyoushi.utils.tryParse
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Deferred
-+import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.SupervisorJob
 +import kotlinx.coroutines.async
-+import kotlinx.coroutines.currentCoroutineContext
-+import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.currentCoroutineContext
+ import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.Semaphore
 +import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.sync.withPermit
-+import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withContext
 +import kotlinx.serialization.ExperimentalSerializationApi
-+import kotlinx.serialization.Serializable
+ import kotlinx.serialization.Serializable
+ import kotlinx.serialization.encodeToString
+ import kotlinx.serialization.json.Json
 +import kotlinx.serialization.json.JsonNames
-+import kotlinx.serialization.encodeToString
-+import kotlinx.serialization.json.Json
-+import okhttp3.Headers
-+import okhttp3.HttpUrl
-+import okhttp3.HttpUrl.Companion.toHttpUrl
-+import okhttp3.Request
-+import okhttp3.Response
+ import okhttp3.Headers
+ import okhttp3.HttpUrl
+ import okhttp3.HttpUrl.Companion.toHttpUrl
+ import okhttp3.Request
 +import okhttp3.RequestBody.Companion.toRequestBody
+ import okhttp3.Response
 +import okio.Buffer
 +import java.io.IOException
-+import java.security.MessageDigest
+ import java.security.MessageDigest
+ import java.text.SimpleDateFormat
+ import java.util.Date
+ import java.util.Locale
 +import java.util.concurrent.atomic.AtomicReference
-+import java.text.SimpleDateFormat
-+import java.util.Date
-+import java.util.Locale
-+import kotlin.comparisons.thenByDescending
-+import kotlin.coroutines.cancellation.CancellationException
-+
-+@Source
+ import kotlin.comparisons.thenByDescending
+ import kotlin.coroutines.cancellation.CancellationException
+ 
+ @Source
 +@OptIn(ExperimentalSerializationApi::class)
-+abstract class Mapple :
-+    AnimeHttpSource(),
-+    ConfigurableAnimeSource {
-+
-+    private val preferences: SharedPreferences by getPreferencesLazy {
-+        clearOldPrefs()
-+    }
-+
-+    private val apiUrl = "https://api.themoviedb.org/3"
-+    private val subtitleApi = "https://sub.wyzie.io"
-+
+ abstract class Mapple :
+     AnimeHttpSource(),
+     ConfigurableAnimeSource {
+@@ -62,14 +81,79 @@ abstract class Mapple :
+     private val apiUrl = "https://api.themoviedb.org/3"
+     private val subtitleApi = "https://sub.wyzie.io"
+ 
 +    // Keep episode-wide hoster resolution bounded while avoiding bursts against upstreams.
 +    private val hosterResolveSemaphore = Semaphore(3)
 +    private val serverOneResolveSemaphore = Semaphore(1)
@@ -1876,7 +712,6 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            .build()
 +    }
 +
-+
 +    // External API calls carrying seeds or API keys must not forward credentials through redirects.
 +    // Keep the same DNS/socket destination checks as mediaClient, but require the API to respond
 +    // directly instead of following a cross-origin redirect.
@@ -1887,29 +722,36 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            .build()
 +    }
 +
-+    override val supportsLatest = true
-+
-+    private val customJson by lazy { Json { explicitNulls = false; ignoreUnknownKeys = true } }
-+
-+    private val EpisodeData.tvSlug: String
-+        get() = if (type == "tv") "$season-$episode" else ""
-+
+     override val supportsLatest = true
+ 
+-    private val customJson by lazy { Json { explicitNulls = false } }
++    private val customJson by lazy {
++        Json {
++            explicitNulls = false
++            ignoreUnknownKeys = true
++        }
++    }
+ 
+     private val EpisodeData.tvSlug: String
+         get() = if (type == "tv") "$season-$episode" else ""
+ 
+-    private val playlistUtils by lazy { PlaylistUtils(client, headers) }
 +    private val playlistUtils by lazy { PlaylistUtils(mediaClient, headers) }
 +
 +    private val embedSniffer by lazy { EmbedSniffer("$baseUrl/", mediaClient) }
-+
-+    private val apiKey: String
-+        get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
-+
-+    private val wyzieApiKey: String
-+        get() = preferences.wyzieKeyPref.trim().ifBlank { WYZIE_API_KEY }
-+
-+    @Serializable
+ 
+     private val apiKey: String
+         get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
+@@ -78,11 +162,181 @@ abstract class Mapple :
+         get() = preferences.wyzieKeyPref.trim().ifBlank { WYZIE_API_KEY }
+ 
+     @Serializable
+-    private class HosterInternalData(
 +    private data class HosterInternalData(
-+        val hosterKey: String,
-+        val requestToken: String,
-+        val playbackToken: String,
-+        val episodeData: EpisodeData,
+         val hosterKey: String,
+         val requestToken: String,
+         val playbackToken: String,
+         val episodeData: EpisodeData,
 +        val preferenceKey: String = "",
 +    )
 +
@@ -2080,269 +922,41 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +    private data class VidSrcSubtitleDto(
 +        val file: String = "",
 +        val label: String? = null,
-+    )
-+
-+    // ============================== Popular ===============================
-+
-+    override suspend fun getPopularAnime(page: Int): AnimesPage {
-+        val url = apiUrl.toHttpUrl().newBuilder().apply {
-+            addPathSegment("trending")
-+            addPathSegment("all")
-+            addPathSegment("week")
-+            addQueryParameter("api_key", apiKey)
-+            addQueryParameter("language", "en-US")
-+            addQueryParameter("page", page.toString())
-+        }.build()
-+        return parseMediaPage(client.get(url))
-+    }
-+
-+    // =============================== Latest ===============================
-+
-+    override suspend fun getLatestUpdates(page: Int): AnimesPage {
-+        val types = if (preferences.latestPref == "movie") listOf("movie", "tv") else listOf("tv", "movie")
-+
-+        val results = types.parallelMap { mediaType ->
-+            runCatching {
-+                latestUpdatesParse(client.get(latestUpdatesUrl(page, mediaType)))
-+            }
-+        }
-+        val animePages = results.mapNotNull { it.getOrNull() }
-+        if (animePages.isEmpty()) {
-+            results.first().exceptionOrNull()?.let { throw it }
-+        }
-+        return animePages.let { animePages ->
-+            val animes = animePages.flatMap { it.animes }
-+            val hasNextPage = animePages.any { it.hasNextPage }
-+            AnimesPage(animes, hasNextPage)
-+        }
-+    }
-+
-+    override fun latestUpdatesRequest(page: Int): Request = throw UnsupportedOperationException()
-+
-+    private fun latestUpdatesUrl(page: Int, mediaType: String): HttpUrl {
-+        val date = dateFormat.format(Date())
-+        return apiUrl.toHttpUrl().newBuilder().apply {
-+            addPathSegment("discover")
-+            addPathSegment(mediaType)
-+            addQueryParameter("api_key", apiKey)
-+            addQueryParameter("language", "en-US")
-+            addQueryParameter("sort_by", "primary_release_date.desc")
-+            addQueryParameter("page", page.toString())
-+            addQueryParameter("vote_count.gte", "50")
-+            addQueryParameter("primary_release_date.lte", date)
-+        }.build()
-+    }
-+
-+    override fun latestUpdatesParse(response: Response): AnimesPage = parseMediaPage(response)
-+
-+    // =============================== Search ===============================
-+
-+    override suspend fun getSearchAnime(page: Int, query: String, filters: AnimeFilterList): AnimesPage {
-+        if (query.isNotBlank()) {
-+            val types = if (preferences.latestPref == "movie") listOf("movie", "tv") else listOf("tv", "movie")
-+
-+            val pageDtos = types.parallelMapNotNull { mediaType ->
-+                runCatching {
-+                    client.get(searchAnimeUrl(page, query, mediaType)).parseAs<PageDto<MediaItemDto>>()
-+                }.getOrNull()
-+            }
-+
-+            // Combine, sort by popularity, then convert to SAnime
-+            val animes = pageDtos.flatMap { it.results }
-+                .sortedByDescending { it.popularity ?: 0.0 }
-+                .map { it.toSAnime() }
-+
-+            val hasNextPage = pageDtos.any { it.page < it.totalPages }
-+
-+            return AnimesPage(animes, hasNextPage)
-+        } else {
-+            return parseMediaPage(client.get(filterSearchUrl(page, filters)))
-+        }
-+    }
-+
-+    private fun searchAnimeUrl(page: Int, query: String, mediaType: String): HttpUrl = apiUrl.toHttpUrl().newBuilder().apply {
-+        addPathSegment("search")
-+        addPathSegment(mediaType)
-+        addQueryParameter("api_key", apiKey)
-+        addQueryParameter("language", "en-US")
-+        addQueryParameter("page", page.toString())
-+        addQueryParameter("query", query)
-+    }.build()
-+
-+    private fun filterSearchUrl(page: Int, filters: AnimeFilterList): HttpUrl {
-+        val type = filters.firstInstanceOrNull<Filters.TypeFilter>()?.state?.let {
-+            if (it == 0) "movie" else "tv"
-+        } ?: "movie"
-+        val sortFilter = filters.firstInstance<Filters.SortFilter>()
-+        val sortBy = sortFilter.state?.run {
-+            when (index) {
-+                0 -> "popularity"
-+                1 -> "vote_average"
-+                else -> if (type == "movie") "primary_release_date" else "first_air_date"
-+            } + if (ascending) ".asc" else ".desc"
-+        } ?: "popularity.desc"
-+
-+        val genreMap = if (type == "movie") Filters.MOVIE_GENRE_MAP else Filters.TV_GENRE_MAP
-+        val genres = filters.firstInstance<Filters.GenreFilter>()
-+            .state.filter { it.state }.mapNotNull { genreMap[it.name] }.joinToString(",")
-+
-+        val providers = filters.firstInstanceOrNull<Filters.WatchProviderFilter>()
-+            ?.state
-+            ?.filter { it.state }
-+            ?.joinToString("|") { it.id }
-+            .orEmpty()
-+
-+        return apiUrl.toHttpUrl().newBuilder().apply {
-+            addPathSegment("discover")
-+            addPathSegment(type)
-+            addQueryParameter("api_key", apiKey)
-+            addQueryParameter("sort_by", sortBy)
-+            addQueryParameter("language", "en-US")
-+            addQueryParameter("page", page.toString())
-+            if (genres.isNotBlank()) addQueryParameter("with_genres", genres)
-+            if (providers.isNotBlank()) {
-+                addQueryParameter("with_watch_providers", providers)
-+                addQueryParameter("watch_region", "US")
-+            }
-+        }.build()
-+    }
-+
-+    // ============================== Filters ===============================
-+    override fun getFilterList(): AnimeFilterList = Filters.getFilterList()
-+
-+    // ============================== Details ===============================
-+
-+    override fun getAnimeUrl(anime: SAnime): String = baseUrl + anime.url
-+
-+    override suspend fun getAnimeDetails(anime: SAnime): SAnime {
-+        val (type, id) = animeUrlToId(anime)
-+        val response = client.get(animeDetailsUrl(type, id))
-+
-+        return try {
-+            if (type == "movie") movieDetailsParse(response) else tvDetailsParse(response)
-+        } catch (e: CancellationException) {
-+            throw e
-+        } catch (e: Exception) {
-+            throw Exception("Failed to parse details. The API might have returned an error page.", e)
-+        }
-+    }
-+    private fun animeUrlToId(anime: SAnime): Pair<String, String> = animeUrlRegex.find(anime.url)?.let { matchResult ->
-+        val type = matchResult.groupValues[1]
-+        val rawId = matchResult.groupValues[2]
-+        type to rawId
-+    } ?: throw IllegalArgumentException("Invalid anime URL: ${anime.url}")
-+
-+    private fun animeDetailsUrl(type: String, id: String): HttpUrl = apiUrl.toHttpUrl().newBuilder().apply {
-+        addPathSegment(type)
-+        addPathSegment(id)
-+        addQueryParameter("api_key", apiKey)
-+        addQueryParameter("append_to_response", "external_ids")
-+    }.build()
-+    private fun movieDetailsParse(response: Response): SAnime = response.parseAs<MovieDetailDto>().toSAnime()
-+
-+    private fun tvDetailsParse(response: Response): SAnime = response.parseAs<TvDetailDto>().toSAnime()
-+
-+    // ========================== Related Titles ============================
-+
-+    override suspend fun getRelatedAnimeList(
-+        anime: SAnime,
-+        exceptionHandler: (Throwable) -> Unit,
-+        pushResults: suspend (relatedAnime: Pair<String, List<SAnime>>, completed: Boolean) -> Unit,
-+    ) {
-+        try {
-+            val animes = client.get(relatedAnimeUrl(anime))
-+                .parseAs<PageDto<MediaItemDto>>()
-+                .results
-+                .map { it.toSAnime() }
-+            pushResults("Related" to animes, true)
-+        } catch (e: CancellationException) {
-+            throw e
-+        } catch (e: Exception) {
-+            exceptionHandler(e)
-+        }
-+    }
-+
-+    private fun relatedAnimeUrl(anime: SAnime): HttpUrl {
-+        val (type, id) = animeUrlToId(anime)
-+        return apiUrl.toHttpUrl().newBuilder().apply {
-+            addPathSegment(type)
-+            addPathSegment(id)
-+            addPathSegment("recommendations")
-+            addQueryParameter("api_key", apiKey)
-+            addQueryParameter("page", "1")
-+        }.build()
-+    }
-+
-+    // ============================== Episodes ==============================
-+    @Serializable
-+    private class EpisodeData(
-+        val title: String,
-+        val year: String,
-+        val tmdbId: String,
+     )
+ 
+     // ============================== Popular ===============================
+@@ -282,6 +536,7 @@ abstract class Mapple :
+         val title: String,
+         val year: String,
+         val tmdbId: String,
 +        val imdbId: String? = null,
-+        val season: String? = null,
-+        val episode: String? = null,
-+        val type: String,
-+    )
-+
-+    override suspend fun getEpisodeList(anime: SAnime): List<SEpisode> {
-+        val (type, tmdbId) = animeUrlToId(anime)
-+        val response = client.get(animeDetailsUrl(type, tmdbId))
-+        return if (type == "tv") {
-+            val tv = response.parseAs<TvDetailDto>()
-+            tv.seasons
-+                .filter { it.seasonNumber > 0 }
-+                .parallelCatchingFlatMap { season ->
-+                    val seasonUrl = "$apiUrl/tv/${tv.id}/season/${season.seasonNumber}".toHttpUrl()
-+                        .newBuilder()
-+                        .addQueryParameter("api_key", apiKey)
-+                        .build()
-+                    val seasonDetail = client.get(seasonUrl).parseAs<TvSeasonDetailDto>()
-+                    seasonDetail.episodes.map { episode ->
-+                        val extraData = EpisodeData(
-+                            title = tv.name,
-+                            year = tv.firstAirDate?.take(4) ?: "",
-+                            tmdbId = tv.id.toString(),
+         val season: String? = null,
+         val episode: String? = null,
+         val type: String,
+@@ -305,6 +560,7 @@ abstract class Mapple :
+                             title = tv.name,
+                             year = tv.firstAirDate?.take(4) ?: "",
+                             tmdbId = tv.id.toString(),
 +                            imdbId = tv.externalIds?.imdbId,
-+                            season = season.seasonNumber.toString(),
-+                            episode = episode.episodeNumber.toString(),
-+                            type = "tv",
-+                        )
-+                        val extraDataEncoded = jsonInstance.encodeToString(extraData)
-+                        SEpisode.create().apply {
-+                            name = "S${season.seasonNumber} E${episode.episodeNumber} - ${episode.name}"
-+                            episode_number = episode.episodeNumber.toFloat()
-+                            scanlator = "Season ${season.seasonNumber}"
-+                            date_upload = dateFormat.tryParse(episode.airDate)
-+                            url = "tv/$tmdbId/${season.seasonNumber}/${episode.episodeNumber}#$extraDataEncoded"
-+                        }
-+                    }
-+                }
-+                .sortedWith(
-+                    compareByDescending<SEpisode> { it.scanlator?.substringAfter(" ")?.toIntOrNull() }
-+                        .thenByDescending { it.episode_number },
-+                )
-+        } else {
-+            val movie = response.parseAs<MovieDetailDto>()
-+            val extraData = EpisodeData(
-+                title = movie.title,
-+                year = movie.releaseDate?.take(4) ?: "",
-+                tmdbId = movie.id.toString(),
+                             season = season.seasonNumber.toString(),
+                             episode = episode.episodeNumber.toString(),
+                             type = "tv",
+@@ -329,6 +585,7 @@ abstract class Mapple :
+                 title = movie.title,
+                 year = movie.releaseDate?.take(4) ?: "",
+                 tmdbId = movie.id.toString(),
 +                imdbId = movie.externalIds?.imdbId,
-+                type = "movie",
-+            )
-+            val extraDataEncoded = jsonInstance.encodeToString(extraData)
-+            listOf(
-+                SEpisode.create().apply {
-+                    name = "Movie"
-+                    episode_number = 1.0f
-+                    date_upload = dateFormat.tryParse(movie.releaseDate)
-+                    url = "movie/$tmdbId#$extraDataEncoded"
-+                },
-+            )
-+        }
-+    }
-+    private fun buildApiHeaders(): Headers = headers.newBuilder()
+                 type = "movie",
+             )
+             val extraDataEncoded = jsonInstance.encodeToString(extraData)
+@@ -343,10 +600,14 @@ abstract class Mapple :
+         }
+     }
+     private fun buildApiHeaders(): Headers = headers.newBuilder()
+-        .add("Content-Type", "application/json")
+-        .add("Accept", "*/*")
+-        .add("Origin", baseUrl)
+-        .add("Referer", "$baseUrl/")
 +        .set("Content-Type", "application/json")
 +        .set("Accept", "*/*")
 +        .set("Accept-Language", "en-US,en;q=0.9")
@@ -2351,18 +965,16 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        .set("Sec-Fetch-Dest", "empty")
 +        .set("Sec-Fetch-Mode", "cors")
 +        .set("Sec-Fetch-Site", "same-origin")
-+        .build()
-+
-+    private fun buildStreamHeaders(): Headers = headers.newBuilder()
-+        .add("Referer", "$baseUrl/")
-+        .add("Origin", baseUrl)
-+        .add("Accept", "*/*")
-+        .add("Accept-Language", "en-US,en;q=0.9")
-+        .add("User-Agent", DEFAULT_USER_AGENT)
-+        .build()
-+
-+    // ============================ Video Links =============================
-+    override suspend fun getVideoList(hoster: Hoster): List<Video> {
+         .build()
+ 
+     private fun buildStreamHeaders(): Headers = headers.newBuilder()
+@@ -359,14 +620,118 @@ abstract class Mapple :
+ 
+     // ============================ Video Links =============================
+     override suspend fun getVideoList(hoster: Hoster): List<Video> {
+-        val data = jsonInstance.decodeFromString<HosterInternalData>(hoster.internalData)
+-        val apiHeaders = buildApiHeaders()
+-        val streamHeaders = buildStreamHeaders()
 +        hoster.videoList?.let {
 +            mappleLog("video-list: model-cache-hit server=${hoster.hosterName} videos=${it.size}")
 +            return it.sortVideos()
@@ -2413,7 +1025,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                resolveVideoList(hoster)
 +            }
 +        }
-+
+ 
+-        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
+-        val subtitles = getSubtitles(data.episodeData)
 +        // Acquire the Server 1-specific permit first. Waiting for it must not occupy a shared
 +        // resolver slot needed by embed providers.
 +        val serverWait = System.nanoTime()
@@ -2427,7 +1041,8 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            }
 +        }
 +    }
-+
+ 
+-        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
 +    private suspend fun resolveVideoList(
 +        hoster: Hoster,
 +        serverOneSubtitles: List<Track>? = null,
@@ -2475,13 +1090,23 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            mappleLogError("video: stack server=${hoster.hosterName}", e)
 +            throw e
 +        }
-+    }
-+
-+    private suspend fun resolveStreamUrl(
-+        data: HosterInternalData,
-+        apiHeaders: Headers,
-+        streamHeaders: Headers,
-+    ): String? {
+     }
+ 
+     private suspend fun resolveStreamUrl(
+@@ -374,96 +739,1661 @@ abstract class Mapple :
+         apiHeaders: Headers,
+         streamHeaders: Headers,
+     ): String? {
+-        val encryptPayload = EncryptRequest(
+-            data = EncryptPayload(
+-                mediaId = data.episodeData.tmdbId.toInt(),
+-                mediaType = data.episodeData.type,
+-                tvSlug = data.episodeData.tvSlug,
+-                source = data.hosterKey,
+-            ),
+-            endpoint = "stream-encrypted",
+-            requestToken = data.requestToken,
+-        )
 +        var activeData = data
 +        val siteOrigin = baseUrl.toHttpUrl()
 +
@@ -2523,7 +1148,23 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLogError("api: encrypt-stack serverKey=${activeData.hosterKey}", e)
 +                return null
 +            }
-+
+ 
+-        val encryptResponse = runCatching {
+-            client.post(
+-                "$baseUrl/api/encrypt",
+-                apiHeaders,
+-                encryptPayload.toJsonRequestBody(),
+-            ).parseAs<EncryptResponse>()
+-        }.onFailure {
+-            if (it is CancellationException) throw it
+-        }.getOrNull() ?: return null
+-
+-        val streamRequestUrl = (
+-            baseUrl.toHttpUrl().resolve(encryptResponse.url) ?: return null
+-            ).newBuilder()
+-            .addQueryParameter("requestToken", data.requestToken)
+-            .addQueryParameter("token", data.playbackToken)
+-            .build()
 +            if (encryptResult == null) {
 +                if (attempt == 0) {
 +                    mappleLog("api: auth-rejected endpoint=encrypt; refreshing session once")
@@ -2583,7 +1224,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLog("stream rejected serverKey=${activeData.hosterKey} success=${streamResponse.success} hasData=${streamResponse.data != null}")
 +                return null
 +            }
-+
+ 
+-        val streamResponse = runCatching {
+-            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
+-        }.getOrNull()
 +            val rawStreamUrl = streamResponse.data.streamUrl.takeIf(String::isNotBlank) ?: run {
 +                mappleLog("api: stream-url-rejected reason=blank")
 +                return null
@@ -2597,7 +1241,8 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        }
 +        return null
 +    }
-+
+ 
+-        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
 +    private suspend fun refreshSessionTokens(data: HosterInternalData): HosterInternalData {
 +        invalidateSessionToken(data.requestToken)
 +        val (requestToken, playbackToken) = getPlaybackToken(data.episodeData, getRequestToken())
@@ -2612,13 +1257,20 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLog("session: invalidated rejected cached token")
 +            }
 +        }
-+    }
+     }
 +
-+    private fun extractVideos(
-+        hoster: Hoster,
-+        streamUrl: String,
-+        streamHeaders: Headers,
-+        subtitles: List<Track>,
+     private fun extractVideos(
+         hoster: Hoster,
+         streamUrl: String,
+         streamHeaders: Headers,
+         subtitles: List<Track>,
+-    ): List<Video> = playlistUtils.extractFromHls(
+-        playlistUrl = streamUrl,
+-        videoNameGen = { quality -> "${hoster.hosterName} - $quality" },
+-        subtitleList = subtitles,
+-        masterHeaders = streamHeaders,
+-        videoHeaders = streamHeaders,
+-    )
 +    ): List<Video> {
 +        val variants = playlistUtils.extractFromHls(
 +            playlistUrl = streamUrl,
@@ -2638,8 +1290,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        )
 +        return if (variants.any { it.videoUrl == streamUrl }) variants else listOf(adaptive) + variants
 +    }
-+
-+    override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
+ 
+     override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
+-        val extraDataEncoded = episode.url.substringAfter('#', "")
+-        val episodeData = jsonInstance.decodeFromString<EpisodeData>(extraDataEncoded)
 +        val episodeData = jsonInstance.decodeFromString<EpisodeData>(episode.url.substringAfter('#', ""))
 +        val enabled = preferences.hostersPref
 +        val playbackPreferenceKey = listOf(
@@ -3305,16 +1959,15 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        // Only forward provider-supplied playback headers that are relevant to media
 +        // delivery. In particular, the signed CloudFront cookie is needed for VidLink's
 +        // WebKit/DASH lane; do not let arbitrary response fields become request headers.
-+        fun withProviderHeaders(base: Headers, values: Map<String, String>): Headers =
-+            base.newBuilder().apply {
-+                values.forEach { (name, value) ->
-+                    if (name.lowercase() in setOf("cookie", "referer", "origin", "user-agent", "accept") &&
-+                        value.isNotBlank() && '\r' !in value && '\n' !in value
-+                    ) {
-+                        set(name, value)
-+                    }
++        fun withProviderHeaders(base: Headers, values: Map<String, String>): Headers = base.newBuilder().apply {
++            values.forEach { (name, value) ->
++                if (name.lowercase() in setOf("cookie", "referer", "origin", "user-agent", "accept") &&
++                    value.isNotBlank() && '\r' !in value && '\n' !in value
++                ) {
++                    set(name, value)
 +                }
-+            }.build()
++            }
++        }.build()
 +
 +        val subtitles = stream.captions.orEmpty().mapNotNull { caption ->
 +            val url = caption.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
@@ -3399,8 +2052,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                continue
 +            }
 +            if (mediaType == "tv" &&
-+                ((entry.se != null && entry.se != episodeData.season?.toIntOrNull()) ||
-+                    (entry.ep != null && entry.ep != episodeData.episode?.toIntOrNull()))
++                (
++                    (entry.se != null && entry.se != episodeData.season?.toIntOrNull()) ||
++                        (entry.ep != null && entry.ep != episodeData.episode?.toIntOrNull())
++                    )
 +            ) {
 +                mappleLog("vidlink: quality-skipped quality=$quality reason=episode-identity-mismatch")
 +                continue
@@ -3578,7 +2233,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        }.sortedByDescending { it.second }.toList()
 +        val playlistUrls = (
 +            mirrorPlaylists.map { it.third } + listOfNotNull(playlistBase?.let(::buildPlaylistUrl))
-+        ).distinct()
++            ).distinct()
 +        if (playlistUrls.isEmpty()) {
 +            throw IOException("VixSrc embed page did not expose any trusted playlist URLs")
 +        }
@@ -3908,7 +2563,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            .set("Accept", "*/*")
 +            .set("Accept-Language", "en-US,en;q=0.9")
 +            .build()
-+
+ 
+-        val requestToken = getRequestToken()
+-        val playbackToken = getPlaybackToken(episodeData, requestToken)
 +        mappleLog("embed: sniff-start server=${hoster.hosterName} url=${diagnosticUrl(embedUrl)}")
 +        val sniffStarted = System.nanoTime()
 +        val sniffed = embedSniffer.sniff(embedUrl) { candidate ->
@@ -3983,7 +2640,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                mappleLogError("embed: candidate-extraction-stack server=${hoster.hosterName} index=${index + 1}", e)
 +                emptyList()
 +            }
-+
+ 
+-        return HOSTERS.map { hosterEntry ->
+-            val internalData = jsonInstance.encodeToString(
+-                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
 +            currentCoroutineContext().ensureActive()
 +            mappleLog("embed: candidate-extraction-finish server=${hoster.hosterName} index=${index + 1} variants=${variants.size} qualities=${variants.map { it.videoTitle }} elapsedMs=${(System.nanoTime() - extractStarted) / 1_000_000}")
 +            val adaptive = Video(
@@ -3991,7 +2651,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                videoTitle = "${hoster.hosterName} - Auto (adaptive)",
 +                headers = streamHeaders,
 +                subtitleTracks = subtitles,
-+            )
+             )
+-            Hoster(
+-                hosterName = hosterEntry.name,
+-                internalData = internalData,
 +            val usableVariants = if (manifestType == ManifestType.DASH) {
 +                variants.filter { variant -> isSafePublicHttpUrl(variant.videoUrl) }
 +            } else {
@@ -4008,17 +2671,20 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            mappleLog(
 +                "embed ${hoster.hosterName}: selected candidate ${index + 1} " +
 +                    "type=$manifestType videos=${videos.size} url=${diagnosticUrl(streamUrl)}",
-+            )
+             )
 +            return videos
-+        }
+         }
 +
 +        mappleLog("embed: all-candidates-exhausted server=${hoster.hosterName} candidates=${sniffed.streamUrls.size} subtitles=${sniffed.subtitleUrls.size}")
 +        throw Exception(
 +            "No usable HLS or DASH manifest found for ${hoster.hosterName} " +
 +                "(${sniffed.streamUrls.size} candidates checked)",
 +        )
-+    }
-+
+     }
+ 
+-    override fun List<Hoster>.sortHosters(): List<Hoster> {
+-        val hosterSelection = preferences.hostersPref
+-        val preferredServer = preferences.serverPref
 +    private suspend fun readManifestType(url: String, requestHeaders: Headers, hosterName: String): ManifestType? {
 +        val startedAt = System.nanoTime()
 +        return try {
@@ -4038,7 +2704,8 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                    mappleLog("embed manifest HTTP ${response.code} server=$hosterName url=${diagnosticUrl(url)}")
 +                    return null
 +                }
-+
+ 
+-        val enabled = filter { it.hosterName in hosterSelection }
 +                // Read a bounded prefix, tolerating short reads until the signature is known.
 +                // The cap prevents a hostile endpoint from forcing an unbounded manifest buffer.
 +                val prefix = Buffer()
@@ -4072,7 +2739,13 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            null
 +        }
 +    }
-+
+ 
+-        return if (preferredServer in hosterSelection) {
+-            val priority = enabled.firstOrNull { it.hosterName == preferredServer }
+-            val others = enabled.filter { it.hosterName != preferredServer }
+-            listOfNotNull(priority) + others
+-        } else {
+-            enabled
 +    private suspend fun probeDirectMedia(url: String, requestHeaders: Headers, hosterName: String): Boolean {
 +        if (!isSafePublicHttpUrl(url)) return false
 +        return try {
@@ -4094,9 +2767,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        } catch (e: Exception) {
 +            mappleLog("media: direct-probe-failed server=$hosterName type=${e::class.simpleName} message=${diagnosticError(e.message)}")
 +            false
-+        }
-+    }
-+
+         }
+     }
+ 
 +    private enum class ManifestType {
 +        HLS,
 +        DASH,
@@ -4109,9 +2782,15 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            .thenBy { serverNumber(it.hosterName) },
 +    )
 +
-+    override fun List<Video>.sortVideos(): List<Video> {
-+        val quality = preferences.qualityPref
-+        mappleLog("videos: sort-start count=${size} qualityPreference=$quality")
+     override fun List<Video>.sortVideos(): List<Video> {
+         val quality = preferences.qualityPref
+-        val qualityValues = QUALITY_VALUES.reversed()
+-
+-        return sortedWith(
+-            compareByDescending<Video> { it.videoTitle.contains(quality) }
+-                .thenByDescending { video -> qualityValues.indexOfFirst { video.videoTitle.contains(it) } },
+-        )
++        mappleLog("videos: sort-start count=$size qualityPreference=$quality")
 +        // Keep the adaptive stream first in Auto mode; quality-specific variants remain selectable.
 +        val sorted = if (quality == "auto") {
 +            sortedWith(
@@ -4130,33 +2809,38 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        return sorted.mapIndexed { index, video ->
 +            video.copy(preferred = index == 0)
 +        }
-+    }
-+
+     }
+ 
 +    private fun videoResolution(video: Video): Int? = RESOLUTION_REGEX.find(video.videoTitle)?.groupValues?.get(1)?.toIntOrNull()
 +
 +    private fun serverNumber(value: String): Int = SERVER_NUMBER_REGEX.find(value)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
 +
-+    private suspend fun getSubtitles(data: EpisodeData): List<Track> {
-+        val url = if (data.type == "movie") {
-+            "$subtitleApi/search?id=${data.tmdbId}"
-+        } else {
-+            "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
-+        }
-+
+     private suspend fun getSubtitles(data: EpisodeData): List<Track> {
+         val url = if (data.type == "movie") {
+             "$subtitleApi/search?id=${data.tmdbId}"
+@@ -471,30 +2401,80 @@ abstract class Mapple :
+             "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
+         }
+ 
 +        val subLimit = (preferences.subLimitPref.toIntOrNull() ?: PREF_SUB_LIMIT_DEFAULT.toInt())
 +            .coerceIn(0, 100)
 +        val preferredSubLang = preferences.subLangPref.trim()
-+        val subUrl = url.toHttpUrl().newBuilder().apply {
-+            addQueryParameter("key", wyzieApiKey)
+         val subUrl = url.toHttpUrl().newBuilder().apply {
+             addQueryParameter("key", wyzieApiKey)
 +            addQueryParameter("format", "srt,vtt")
 +            preferredSubLang.takeIf(String::isNotBlank)?.let {
 +                addQueryParameter("language", it)
 +            }
-+        }.build()
-+
+         }.build()
+ 
 +        val startedAt = System.nanoTime()
 +        mappleLog("subtitles: request-start mediaId=${data.tmdbId} type=${data.type} season=${data.season ?: "-"} episode=${data.episode ?: "-"} language=${preferredSubLang.ifBlank { "default" }} endpoint=${diagnosticUrl(subUrl.toString())}")
-+        return try {
+         return try {
+-            val subLimit = preferences.subLimitPref.toIntOrNull() ?: PREF_SUB_LIMIT_DEFAULT.toInt()
+-            val preferredSubLang = preferences.subLangPref
+-
+-            val subtitles = client.get(subUrl).parseAs<List<SubtitleDto>>()
+-            subtitles
 +            val subtitles = protectedApiClient.newCall(
 +                Request.Builder().url(subUrl).get().build(),
 +            ).await().use { response ->
@@ -4177,11 +2861,13 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                .sortedByDescending {
 +                    preferredSubLang.isNotBlank() && it.language.startsWith(preferredSubLang, ignoreCase = true)
 +                }
-+                .take(subLimit)
-+                .map { sub ->
-+                    val langLabel = if (sub.isHearingImpaired) "${sub.language} (CC)" else sub.language
-+                    Track(sub.url, langLabel)
-+                }
+                 .take(subLimit)
+                 .map { sub ->
+                     val langLabel = if (sub.isHearingImpaired) "${sub.language} (CC)" else sub.language
+                     Track(sub.url, langLabel)
+                 }
+-                .sortedByDescending { preferredSubLang.let(it.lang::startsWith) }
+-        } catch (_: Exception) {
 +                .toList()
 +            mappleLog("subtitles: response selected=${subtitles.size} configuredLimit=$subLimit preferredLanguage=$preferredSubLang elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000}")
 +            subtitles
@@ -4190,113 +2876,105 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        } catch (e: Exception) {
 +            mappleLog("subtitles: failed type=${e::class.simpleName} message=${diagnosticError(e.message)} elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000}")
 +            mappleLogError("subtitles: stack", e)
-+            emptyList()
-+        }
-+    }
+             emptyList()
+         }
+     }
+ 
++    private class PlaybackSessionRejectedException(endpoint: String, status: Int) : IOException("$endpoint rejected the cached request token (HTTP $status)")
 +
-+    private class PlaybackSessionRejectedException(endpoint: String, status: Int) :
-+        IOException("$endpoint rejected the cached request token (HTTP $status)")
-+
-+    private suspend fun getPlaybackToken(
-+        episodeData: EpisodeData,
-+        requestToken: String,
-+    ): Pair<String, String> {
-+        return try {
-+            requestToken to getPlaybackTokenOnce(episodeData, requestToken)
-+        } catch (e: PlaybackSessionRejectedException) {
-+            mappleLog("playback-session: rejected-request-token; invalidating and retrying once")
-+            invalidateSessionToken(requestToken)
-+            val refreshedToken = getRequestToken()
-+            if (refreshedToken == requestToken) throw e
-+            try {
-+                refreshedToken to getPlaybackTokenOnce(episodeData, refreshedToken)
-+            } catch (retryError: PlaybackSessionRejectedException) {
-+                invalidateSessionToken(refreshedToken)
-+                throw retryError
-+            }
+     private suspend fun getPlaybackToken(
+         episodeData: EpisodeData,
+         requestToken: String,
++    ): Pair<String, String> = try {
++        requestToken to getPlaybackTokenOnce(episodeData, requestToken)
++    } catch (e: PlaybackSessionRejectedException) {
++        mappleLog("playback-session: rejected-request-token; invalidating and retrying once")
++        invalidateSessionToken(requestToken)
++        val refreshedToken = getRequestToken()
++        if (refreshedToken == requestToken) throw e
++        try {
++            refreshedToken to getPlaybackTokenOnce(episodeData, refreshedToken)
++        } catch (retryError: PlaybackSessionRejectedException) {
++            invalidateSessionToken(refreshedToken)
++            throw retryError
 +        }
 +    }
 +
 +    private suspend fun getPlaybackTokenOnce(
 +        episodeData: EpisodeData,
 +        requestToken: String,
-+    ): String {
-+        val initPayload = PlaybackInitRequest(
-+            mediaId = episodeData.tmdbId.toInt(),
-+            mediaType = episodeData.type,
-+            tvSlug = episodeData.tvSlug,
-+            requestToken = requestToken,
-+        )
-+
-+        val apiHeaders = headers.newBuilder()
-+            .set("Content-Type", "application/json")
-+            .set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-+            .set("Accept-Language", "en-US,en;q=0.9")
-+            .set("Origin", baseUrl)
-+            .set("Referer", "$baseUrl/")
-+            .build()
-+
-+        // First call: get challenge
+     ): String {
+         val initPayload = PlaybackInitRequest(
+             mediaId = episodeData.tmdbId.toInt(),
+@@ -512,14 +2492,23 @@ abstract class Mapple :
+             .build()
+ 
+         // First call: get challenge
+-        val challengeResponse = client.post(
+-            "$baseUrl/api/playback-init",
 +        diagStep = "POST /api/media-session (challenge)"
 +        val challengeStarted = System.nanoTime()
 +        mappleLog("playback-session: challenge-start mediaId=${episodeData.tmdbId} type=${episodeData.type} tvSlug=${episodeData.tvSlug.ifBlank { "-" }}")
 +        val challengeResponse = credentialClient.post(
 +            "$baseUrl/api/media-session",
-+            apiHeaders,
-+            initPayload.toJsonRequestBody(customJson),
+             apiHeaders,
+             initPayload.toJsonRequestBody(customJson),
+-        ).parseAs<PlaybackInitResponse>()
 +            ensureSuccess = false,
 +        ).use { response ->
 +            mappleLog("playback-session: challenge-http status=${response.code} contentType=${response.header("Content-Type")}")
 +            response.parsePlaybackInit("challenge")
 +        }
 +        mappleLog("playback-session: challenge-result success=${challengeResponse.success} tokenPresent=${challengeResponse.token != null} requiresPow=${challengeResponse.requiresPow} powPresent=${challengeResponse.pow != null} elapsedMs=${(System.nanoTime() - challengeStarted) / 1_000_000}")
-+
-+        if (challengeResponse.success && challengeResponse.token != null) {
-+            // No PoW required
+ 
+         if (challengeResponse.success && challengeResponse.token != null) {
+             // No PoW required
 +            mappleLog("playback-session: token-issued path=direct")
-+            return challengeResponse.token
-+        }
-+
-+        if (!challengeResponse.requiresPow || challengeResponse.pow == null) {
-+            throw Exception("Playback init failed: ${challengeResponse.success}")
-+        }
-+
-+        // Solve PoW
-+        val pow = challengeResponse.pow
+             return challengeResponse.token
+         }
+ 
+@@ -529,9 +2518,13 @@ abstract class Mapple :
+ 
+         // Solve PoW
+         val pow = challengeResponse.pow
 +        mappleLog("playback-session: pow-required difficulty=${pow.difficulty} challengeIdPresent=${pow.challengeId.isNotBlank()} challengeLength=${pow.challenge.length}")
 +        val powStarted = System.nanoTime()
-+        val nonce = solvePow(pow.challenge, pow.difficulty)
+         val nonce = solvePow(pow.challenge, pow.difficulty)
 +        mappleLog("playback-session: pow-solved difficulty=${pow.difficulty} nonceLength=${nonce.length} elapsedMs=${(System.nanoTime() - powStarted) / 1_000_000}")
-+
+ 
+-        // Second call: with solved PoW
 +        // Second call: submit the solved proof of work.
 +        diagStep = "POST /api/media-session (PoW)"
-+        val powPayload = initPayload.copy(
-+            pow = PowSolution(
-+                challengeId = pow.challengeId,
-+                nonce = nonce,
-+            ),
-+        )
-+
+         val powPayload = initPayload.copy(
+             pow = PowSolution(
+                 challengeId = pow.challengeId,
+@@ -539,27 +2532,147 @@ abstract class Mapple :
+             ),
+         )
+ 
+-        val tokenResponse = client.post(
+-            "$baseUrl/api/playback-init",
 +        val submitStarted = System.nanoTime()
 +        val tokenResponse = credentialClient.post(
 +            "$baseUrl/api/media-session",
-+            apiHeaders,
-+            powPayload.toJsonRequestBody(customJson),
+             apiHeaders,
+             powPayload.toJsonRequestBody(customJson),
+-        ).parseAs<PlaybackInitResponse>()
 +            ensureSuccess = false,
 +        ).use { response ->
 +            mappleLog("playback-session: pow-http status=${response.code} contentType=${response.header("Content-Type")}")
 +            response.parsePlaybackInit("proof-of-work submission")
 +        }
-+
+ 
 +        mappleLog("playback-session: pow-submit-result success=${tokenResponse.success} tokenPresent=${tokenResponse.token != null} elapsedMs=${(System.nanoTime() - submitStarted) / 1_000_000}")
-+        if (!tokenResponse.success || tokenResponse.token == null) {
-+            throw Exception("Playback init (with PoW) failed")
-+        }
-+
+         if (!tokenResponse.success || tokenResponse.token == null) {
+             throw Exception("Playback init (with PoW) failed")
+         }
+ 
 +        mappleLog("playback-session: token-issued path=pow")
-+        return tokenResponse.token
-+    }
-+
+         return tokenResponse.token
+     }
+ 
 +    private fun Response.parsePlaybackInit(endpoint: String): PlaybackInitResponse {
 +        if (code == 401 || code == 403) {
 +            throw PlaybackSessionRejectedException(endpoint, code)
@@ -4318,10 +2996,16 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +    @Volatile
 +    private var cachedSessionExpiry = 0L
 +
-+    /**
+     /**
+-     * Calls the /api/request-token API and extracts the requestToken from the token response.
 +     * Returns the site's session ("request") token. The token lasts hours, so it is cached and the
 +     * Turnstile check only runs when there is no valid one.
-+     */
+      */
+-    private suspend fun getRequestToken(): String = client.post(
+-        "$baseUrl/api/request-token",
+-        headers,
+-        "".toJsonRequestBody(),
+-    ).parseAs<RequestTokenResponse>().token
 +    private suspend fun getRequestToken(): String = sessionMutex.withLock {
 +        cachedSessionToken?.takeIf { System.currentTimeMillis() < cachedSessionExpiry }?.also {
 +            mappleLog("session: cache-hit expiresInMs=${(cachedSessionExpiry - System.currentTimeMillis()).coerceAtLeast(0L)}")
@@ -4418,64 +3102,37 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            expiresInIsMilliseconds = true,
 +        )
 +    }
-+
-+    private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
-+        val digest = MessageDigest.getInstance("SHA-256")
-+        val challengeBytes = challenge.toByteArray(Charsets.UTF_8)
-+        val hash = ByteArray(32)
-+        var nonce = 0L
-+        val maxAttempts = 50_000_000L // Matched to Web Worker cap
+ 
+     private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
+         val digest = MessageDigest.getInstance("SHA-256")
+@@ -567,6 +2680,7 @@ abstract class Mapple :
+         val hash = ByteArray(32)
+         var nonce = 0L
+         val maxAttempts = 50_000_000L // Matched to Web Worker cap
 +        mappleLog("pow: start difficulty=$difficulty maxAttempts=$maxAttempts")
-+
-+        while (nonce < maxAttempts) {
-+            if (nonce % 10_000L == 0L) {
-+                currentCoroutineContext().ensureActive()
-+            }
-+
-+            digest.reset()
-+            digest.update(challengeBytes)
-+            digest.update(nonce.toString().toByteArray(Charsets.UTF_8))
-+            digest.digest(hash, 0, 32) // Writes into buffer without allocating
-+
-+            if (countLeadingZeroBits(hash) >= difficulty) {
+ 
+         while (nonce < maxAttempts) {
+             if (nonce % 10_000L == 0L) {
+@@ -579,10 +2693,12 @@ abstract class Mapple :
+             digest.digest(hash, 0, 32) // Writes into buffer without allocating
+ 
+             if (countLeadingZeroBits(hash) >= difficulty) {
 +                mappleLog("pow: solved difficulty=$difficulty attempts=${nonce + 1}")
-+                return@withContext nonce.toString()
-+            }
-+            nonce++
-+        }
+                 return@withContext nonce.toString()
+             }
+             nonce++
+         }
 +        mappleLog("pow: exhausted difficulty=$difficulty attempts=$maxAttempts")
-+        throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
-+    }
-+
-+    private fun countLeadingZeroBits(bytes: ByteArray): Int {
-+        var count = 0
-+        for (byte in bytes) {
-+            val unsigned = byte.toInt() and 0xFF
-+            if (unsigned == 0) {
-+                count += 8
-+            } else {
-+                for (bit in 7 downTo 0) {
-+                    if (unsigned and (1 shl bit) != 0) {
-+                        return count
-+                    }
-+                    count++
-+                }
-+            }
-+        }
-+        return count
-+    }
-+
-+    // ============================== Settings ==============================
-+    private val SharedPreferences.latestPref by preferences.delegate(PREF_LATEST_KEY, PREF_LATEST_DEFAULT)
-+    private val SharedPreferences.qualityPref by preferences.delegate(PREF_QUALITY_KEY, PREF_QUALITY_DEFAULT)
-+    private val SharedPreferences.subLangPref by preferences.delegate(PREF_SUB_KEY, PREF_SUB_DEFAULT)
-+    private val SharedPreferences.subLimitPref by preferences.delegate(PREF_SUB_LIMIT_KEY, PREF_SUB_LIMIT_DEFAULT)
-+    private val SharedPreferences.serverPref by preferences.delegate(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)
-+    private val SharedPreferences.hostersPref by preferences.delegate(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)
-+    private val SharedPreferences.tmdbKeyPref by preferences.delegate(PREF_TMDB_KEY_KEY, PREF_TMDB_KEY_DEFAULT)
-+    private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
-+
-+    private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
+         throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
+     }
+ 
+@@ -615,16 +2731,40 @@ abstract class Mapple :
+     private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
+ 
+     private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
+-        val hosterNames = HOSTERS.map { it.name }
+-        val hostToggle = getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)!!
+-        val invalidHosters = hostToggle.any { it !in hosterNames }
 +        val savedServer = getString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT) ?: PREF_SERVER_DEFAULT
 +        val migratedServer = if (savedServer == "Hades") {
 +            HOSTERS.firstOrNull { it.key == "s16" }?.name ?: PREF_SERVER_DEFAULT
@@ -4484,7 +3141,12 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                savedServer == it.name.removePrefix("Server 1 - ")
 +            }?.name ?: savedServer.takeIf { it in ALL_HOSTER_NAMES } ?: PREF_SERVER_DEFAULT
 +        }
-+
+ 
+-        if (invalidHosters) {
+-            edit()
+-                .putStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS)
+-                .putString(PREF_SERVER_KEY, PREF_SERVER_DEFAULT)
+-                .apply()
 +        val hasCurrentHosterSet = contains(PREF_HOSTERS_KEY)
 +        val oldHosterSet = getStringSet(LEGACY_PREF_HOSTERS_KEY, null)
 +        val sourceHosters = if (!hasCurrentHosterSet && oldHosterSet != null) {
@@ -4498,7 +3160,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            }.toSet()
 +        } else {
 +            getStringSet(PREF_HOSTERS_KEY, DEFAULT_ENABLED_HOSTERS).orEmpty()
-+        }
+         }
 +        val invalidHosters = sourceHosters.any { it !in ALL_HOSTER_NAMES }
 +        val migratedHosters = if (invalidHosters) DEFAULT_ENABLED_HOSTERS else sourceHosters
 +
@@ -4510,158 +3172,90 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            }
 +            if (savedServer != migratedServer) putString(PREF_SERVER_KEY, migratedServer)
 +        }.apply()
-+        return this
-+    }
-+
-+    override fun setupPreferenceScreen(screen: PreferenceScreen) {
-+        screen.addListPreference(
-+            key = PREF_LATEST_KEY,
-+            title = "Preferred 'Latest' Page",
-+            entries = listOf("Movies", "TV Shows"),
-+            entryValues = listOf("movie", "tv"),
-+            default = PREF_LATEST_DEFAULT,
-+            summary = "%s",
-+        )
-+
-+        screen.addListPreference(
-+            key = PREF_QUALITY_KEY,
-+            title = "Preferred Quality",
-+            entries = QUALITY_ENTRIES,
-+            entryValues = QUALITY_VALUES,
-+            default = PREF_QUALITY_DEFAULT,
-+            summary = "%s",
-+        )
-+
-+        screen.addListPreference(
-+            key = PREF_SUB_KEY,
-+            title = "Preferred Subtitle Language",
-+            entries = SUB_LANGS.map { it.second },
-+            entryValues = SUB_LANGS.map { it.first },
-+            default = PREF_SUB_DEFAULT,
-+            summary = "%s",
-+        )
-+
-+        screen.addEditTextPreference(
-+            key = PREF_SUB_LIMIT_KEY,
-+            title = "Subtitle Search Limit",
-+            summary = "Limit the number of subtitles fetched.\nCurrent: ${preferences.subLimitPref}",
-+            getSummary = { "Limit the number of subtitles fetched.\nCurrent: $it" },
-+            default = PREF_SUB_LIMIT_DEFAULT,
-+            inputType = InputType.TYPE_CLASS_NUMBER,
-+            onChange = { _, newValue ->
-+                val newAmount = newValue.toIntOrNull()
-+                (newAmount != null && newAmount >= 0)
-+            },
-+        )
-+
-+        screen.addEditTextPreference(
-+            key = PREF_TMDB_KEY_KEY,
-+            title = "Custom TMDB API Key",
-+            summary = "Overrides the built-in TMDB API key. Leave blank to use the default.\n" +
-+                "Status: ${if (preferences.tmdbKeyPref.isBlank()) "Using default key" else "Using custom key"}",
-+            getSummary = {
-+                "Overrides the built-in TMDB API key. Leave blank to use the default.\n" +
-+                    "Status: ${if (it.isBlank()) "Using default key" else "Using custom key"}"
-+            },
-+            default = PREF_TMDB_KEY_DEFAULT,
-+            inputType = InputType.TYPE_CLASS_TEXT,
-+            onChange = { _, _ -> true },
-+        )
-+
-+        screen.addEditTextPreference(
-+            key = PREF_WYZIE_KEY_KEY,
-+            title = "Custom Wyzie API Key",
-+            summary = "Overrides the built-in subtitle API key. Leave blank to use the default.\n" +
-+                "Status: ${if (preferences.wyzieKeyPref.isBlank()) "Using default key" else "Using custom key"}",
-+            getSummary = {
-+                "Overrides the built-in subtitle API key. Leave blank to use the default.\n" +
-+                    "Status: ${if (it.isBlank()) "Using default key" else "Using custom key"}"
-+            },
-+            default = PREF_WYZIE_KEY_DEFAULT,
-+            inputType = InputType.TYPE_CLASS_TEXT,
-+            onChange = { _, _ -> true },
-+        )
-+
-+        screen.addListPreference(
-+            key = PREF_SERVER_KEY,
+         return this
+     }
+ 
+@@ -697,13 +2837,11 @@ abstract class Mapple :
+             onChange = { _, _ -> true },
+         )
+ 
+-        val hosterNames = HOSTERS.map { it.name }
+-
+         screen.addListPreference(
+             key = PREF_SERVER_KEY,
+-            title = "Preferred Server",
+-            entries = hosterNames,
+-            entryValues = hosterNames,
 +            title = "Default / First-choice Server",
 +            entries = ALL_HOSTER_LABELS,
 +            entryValues = ALL_HOSTER_NAMES,
-+            default = PREF_SERVER_DEFAULT,
-+            summary = "%s",
-+        )
-+
-+        screen.addSetPreference(
-+            key = PREF_HOSTERS_KEY,
-+            title = "Enable/Disable Hosts",
+             default = PREF_SERVER_DEFAULT,
+             summary = "%s",
+         )
+@@ -711,9 +2849,9 @@ abstract class Mapple :
+         screen.addSetPreference(
+             key = PREF_HOSTERS_KEY,
+             title = "Enable/Disable Hosts",
+-            summary = "Select which video hosts to show in the episode list",
+-            entries = hosterNames,
+-            entryValues = hosterNames,
 +            summary = "Choose which servers are available. All servers are enabled by default.",
 +            entries = ALL_HOSTER_LABELS,
 +            entryValues = ALL_HOSTER_NAMES,
-+            default = DEFAULT_ENABLED_HOSTERS,
-+        )
-+    }
-+
-+    // ============================= Utilities ==============================
-+    private fun parseMediaPage(response: Response): AnimesPage {
-+        val pageDto = response.parseAs<PageDto<MediaItemDto>>()
-+        val hasNextPage = pageDto.page < pageDto.totalPages
-+        val animeList = pageDto.results.map { it.toSAnime() }
-+        return AnimesPage(animeList, hasNextPage)
-+    }
-+
-+    override fun animeDetailsParse(response: Response): SAnime = throw UnsupportedOperationException("Not used")
-+    override fun animeDetailsRequest(anime: SAnime): Request = throw UnsupportedOperationException("Not used")
-+    override fun episodeListParse(response: Response): List<SEpisode> = throw UnsupportedOperationException("Not used")
-+    override fun hosterListParse(response: Response): List<Hoster> = throw UnsupportedOperationException("Not used")
-+    override fun popularAnimeRequest(page: Int): Request = throw UnsupportedOperationException("Not used")
-+    override fun popularAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException("Not used")
-+    override fun relatedAnimeListRequest(anime: SAnime): Request = throw UnsupportedOperationException("Not used")
-+    override fun searchAnimeRequest(page: Int, query: String, filters: AnimeFilterList): Request = throw UnsupportedOperationException("Not used")
-+    override fun searchAnimeParse(response: Response): AnimesPage = throw UnsupportedOperationException("Not used")
-+    override fun seasonListParse(response: Response): List<SAnime> = throw UnsupportedOperationException("Not used")
-+    override fun videoListParse(response: Response, hoster: Hoster): List<Video> = throw UnsupportedOperationException("Not used")
-+
-+    companion object {
-+        private val dateFormat get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-+        private val animeUrlRegex = Regex("""/(tv|movie)/(\d+)""")
-+
-+        private const val TMDB_API_KEY = BuildConfig.TMDB_API
-+
-+        private const val WYZIE_API_KEY = BuildConfig.WYZIE_API
-+
-+        private const val PREF_LATEST_KEY = "pref_latest"
-+        private const val PREF_LATEST_DEFAULT = "movie"
-+
-+        private const val PREF_QUALITY_KEY = "pref_quality"
+             default = DEFAULT_ENABLED_HOSTERS,
+         )
+     }
+@@ -750,9 +2888,11 @@ abstract class Mapple :
+         private const val PREF_LATEST_DEFAULT = "movie"
+ 
+         private const val PREF_QUALITY_KEY = "pref_quality"
+-        private const val PREF_QUALITY_DEFAULT = "1080"
+-        private val QUALITY_ENTRIES = listOf("2160p (4k)", "1080p", "720p", "480p", "360p")
+-        private val QUALITY_VALUES = listOf("2160", "1080", "720", "480", "360")
 +        private const val PREF_QUALITY_DEFAULT = "auto"
 +        private val QUALITY_ENTRIES = listOf("Auto (Highest Available)", "2160p (4k)", "1080p", "720p", "480p", "360p")
 +        private val QUALITY_VALUES = listOf("auto", "2160", "1080", "720", "480", "360")
 +        private val RESOLUTION_REGEX = Regex("(2160|1440|1080|720|576|480|360|240)\\s*p?", RegexOption.IGNORE_CASE)
 +        private val SERVER_NUMBER_REGEX = Regex("Server\\s*(\\d+)", RegexOption.IGNORE_CASE)
-+
-+        private const val PREF_SUB_KEY = "pref_sub"
-+        private const val PREF_SUB_DEFAULT = "en"
-+
-+        private const val PREF_SUB_LIMIT_KEY = "pref_sub_limit"
-+        private const val PREF_SUB_LIMIT_DEFAULT = "35"
-+        private const val PREF_TMDB_KEY_KEY = "pref_tmdb_key"
-+        private const val PREF_TMDB_KEY_DEFAULT = ""
-+
-+        private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
-+        private const val PREF_WYZIE_KEY_DEFAULT = ""
+ 
+         private const val PREF_SUB_KEY = "pref_sub"
+         private const val PREF_SUB_DEFAULT = "en"
+@@ -764,36 +2904,79 @@ abstract class Mapple :
+ 
+         private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
+         private const val PREF_WYZIE_KEY_DEFAULT = ""
 +        private const val SESSION_MARGIN_MS = 5 * 60 * 1000L
 +        private const val MAX_SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000L
 +        private const val MPD_SNIFF_BYTES = 16_384
 +        private val MPD_ROOT_REGEX = Regex("<MPD(?:\\s|>)", RegexOption.IGNORE_CASE)
-+        private const val DEFAULT_USER_AGENT =
-+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36"
+         private const val DEFAULT_USER_AGENT =
+             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36"
+-        private class HosterEntry(val name: String, val key: String)
 +
 +        // Server 1 = Mapple's own player (4k/1080p). Its sources carry Greek names.
 +        private class HosterEntry(val name: String, val key: String) {
 +            val label: String get() = name.replaceFirst("Server 1 - ", "Server 1 (Mapple 4k/1080p) - ")
 +        }
 +
-+        private val HOSTERS = listOf(
+         private val HOSTERS = listOf(
+-            HosterEntry("Zeus", "mapple"),
+-            HosterEntry("Poseidon", "s25"),
+-            HosterEntry("Athena", "s2"),
+-            HosterEntry("Apollo", "s19"),
+-            HosterEntry("Artemis", "s13"),
+-            HosterEntry("Hermes", "s26"),
+-            HosterEntry("Hera", "s4"),
+-            HosterEntry("Ares", "s24"),
+-            HosterEntry("Aphrodite", "s6"),
+-            HosterEntry("Hephaestus", "s15"),
+-            HosterEntry("Demeter", "s7"),
+-            HosterEntry("Dionysus", "s8"),
+-            HosterEntry("Hestia", "s3"),
+-            HosterEntry("Hades", "s16"),
+-            HosterEntry("Persephone", "s12"),
+-            HosterEntry("Nike", "s5"),
+-            HosterEntry("Atlas", "s1"),
+-            HosterEntry("Prometheus", "s10"),
 +            "Zeus" to "mapple",
 +            "Poseidon" to "s25",
 +            "Athena" to "s2",
@@ -4708,40 +3302,363 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            VideasyBackendProfile(VIDEASY_API_BASE, "cdn", "sources-with-title", "https://player.videasy.to"),
 +            VideasyBackendProfile(VIDEASY_API_BASE, "m4uhd", "sources-with-title", "https://player.videasy.to"),
 +            VideasyBackendProfile(VIDEASY_API_BASE, "vsrc", "sources-with-title", "https://player.videasy.to"),
-+        )
-+
+         )
+ 
+-        private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
 +        private val ALL_HOSTER_NAMES = HOSTERS.map { it.name } + EMBED_SERVERS.map { it.name }
 +        private val ALL_HOSTER_LABELS = HOSTERS.map { it.label } + EMBED_SERVERS.map { it.name }
 +
 +        // Every server is enabled by default. Preferred Server only sets the first-choice
 +        // server; users can still change that choice and independently disable any servers.
 +        private val DEFAULT_ENABLED_HOSTERS = ALL_HOSTER_NAMES.toSet()
-+
-+        private const val PREF_SERVER_KEY = "preferred_server_v1"
-+        private val PREF_SERVER_DEFAULT = HOSTERS.first().name
-+
+ 
+         private const val PREF_SERVER_KEY = "preferred_server_v1"
+         private val PREF_SERVER_DEFAULT = HOSTERS.first().name
+ 
+-        private const val PREF_HOSTERS_KEY = "hoster_selection"
 +        private const val PREF_HOSTERS_KEY = "hoster_selection_v3"
 +        private const val LEGACY_PREF_HOSTERS_KEY = "hoster_selection"
+ 
+         private val SUB_LANGS = listOf(
+             Pair("ar", "Arabic"),
+diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
+new file mode 100644
+index 000000000..e93516f0f
+--- /dev/null
++++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
+@@ -0,0 +1,335 @@
++package eu.kanade.tachiyomi.animeextension.en.mapple
 +
-+        private val SUB_LANGS = listOf(
-+            Pair("ar", "Arabic"),
-+            Pair("bn", "Bengali"),
-+            Pair("zh", "Chinese"),
-+            Pair("en", "English"),
-+            Pair("fr", "French"),
-+            Pair("de", "German"),
-+            Pair("hi", "Hindi"),
-+            Pair("id", "Indonesian"),
-+            Pair("it", "Italian"),
-+            Pair("ja", "Japanese"),
-+            Pair("ko", "Korean"),
-+            Pair("fa", "Persian"),
-+            Pair("pt", "Portuguese"),
-+            Pair("ru", "Russian"),
-+            Pair("es", "Spanish"),
-+            Pair("tr", "Turkish"),
-+            Pair("ur", "Urdu"),
-+            Pair("vi", "Vietnamese"),
++import android.annotation.SuppressLint
++import android.os.Handler
++import android.os.Looper
++import android.os.SystemClock
++import android.util.Log
++import android.view.View
++import android.webkit.CookieManager
++import android.webkit.RenderProcessGoneDetail
++import android.webkit.WebResourceError
++import android.webkit.WebResourceRequest
++import android.webkit.WebView
++import android.webkit.WebViewClient
++import keiyoushi.utils.applicationContext
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.suspendCancellableCoroutine
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++import okhttp3.Cookie
++import okhttp3.HttpUrl.Companion.toHttpUrl
++import okhttp3.OkHttpClient
++import java.net.Inet4Address
++import java.net.InetAddress
++import java.net.URI
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicReference
++import kotlin.coroutines.resume
++
++private val diagnosticSequence = java.util.concurrent.atomic.AtomicLong(0)
++
++private fun writeMappleLog(priority: Int, message: String) {
++    val sequence = diagnosticSequence.incrementAndGet()
++    val thread = Thread.currentThread().name.take(32)
++    Log.println(priority, "MappleDiag", "#$sequence [$thread] ${diagnosticError(message).take(2500)}")
++}
++
++internal fun mappleLog(message: String) {
++    // Routine request/lifecycle diagnostics should not appear as errors in logcat.
++    writeMappleLog(Log.DEBUG, message)
++}
++
++internal fun mappleLogError(context: String, error: Throwable) {
++    val details = diagnosticError(error.stackTraceToString())
++    val chunks = details.chunked(1800).ifEmpty { listOf("<empty stack trace>") }
++    chunks.forEachIndexed { index, chunk ->
++        writeMappleLog(
++            Log.ERROR,
++            "$context exception=${error::class.qualifiedName} stackPart=${index + 1}/${chunks.size} $chunk",
 +        )
++    }
++}
++
++/** Redact query strings, fragments, and opaque path segments before writing URLs to logs. */
++internal fun diagnosticUrl(rawUrl: String?): String {
++    if (rawUrl.isNullOrBlank()) return "<none>"
++    return runCatching {
++        val url = rawUrl.toHttpUrl()
++        val safePath = url.encodedPath.split('/').joinToString("/") { segment ->
++            val opaquePathValue = segment.length >= 12 && !segment.all(Char::isDigit)
++            if (opaquePathValue) "<redacted>" else segment
++        }
++        "${url.scheme}://${url.host}${safePath.take(140)}"
++    }.getOrElse { "<invalid-url>" }
++}
++
++internal fun diagnosticError(message: String?): String = message.orEmpty()
++    .replace(Regex("https?://[^\\s]+")) { diagnosticUrl(it.value) }
++    .replace(Regex("(?im)(authorization\\s*[:=]\\s*)(\"[^\"]*\"|'[^']*')"), "$1<redacted>")
++    .replace(Regex("(?im)(authorization\\s*[:=]\\s*)(?:basic|bearer)?\\s*[^\\r\\n,;]+"), "$1<redacted>")
++    .replace(Regex("(?i)(authorization|cookie|set-cookie|token|api[_-]?key|secret|signature|seed)=([^\\s,;&]+)"), "$1=<redacted>")
++    .replace(Regex("(?i)([\"']?(?:authorization|cookie|set-cookie|token|api[_-]?key|secret|signature|seed)[\"']?\\s*[:=]\\s*[\"']?)[^\"',}\\s]+"), "$1<redacted>")
++    .replace(Regex("(?i)(bearer\\s+)[A-Za-z0-9._~+/-]+=*"), "$1<redacted>")
++
++class PageSession(val token: String, val expiresAtMs: Long)
++
++/**
++ * Loads the real Mapple page in a WebView and lets the site's own scripts create the session,
++ * including the Cloudflare Turnstile check if the site asks for one. The page keeps the session
++ * token in `window.__REQUEST_TOKEN__`; this class only reads it. The page also leaves its (now
++ * verified) site cookie in the shared cookie store, so later API calls from the app are accepted.
++ */
++class SiteSessionLoader(
++    private val baseUrl: String,
++    private val client: OkHttpClient,
++) {
++
++    private val handler = Handler(Looper.getMainLooper())
++
++    suspend fun load(): PageSession {
++        val webViewRef = AtomicReference<WebView?>()
++        val failure = CompletableDeferred<Throwable>()
++        val creationToken = Any()
++        val finished = AtomicBoolean(false)
++        val startedAt = System.nanoTime()
++        mappleLog("session: start base=${diagnosticUrl(baseUrl)} timeout=${TIMEOUT_MS}ms")
++
++        handler.postAtTime(
++            {
++                if (!finished.get()) {
++                    try {
++                        webViewRef.set(createWebView(failure))
++                    } catch (e: Throwable) {
++                        failure.complete(e)
++                    }
++                }
++            },
++            creationToken,
++            SystemClock.uptimeMillis(),
++        )
++
++        mappleLog("session: webview-load-start url=${diagnosticUrl(baseUrl)} timeoutMs=$TIMEOUT_MS")
++        try {
++            val session = withTimeoutOrNull(TIMEOUT_MS) { poll(webViewRef, failure) }
++                ?: run {
++                    mappleLog("session: TIMEOUT elapsed=${(System.nanoTime() - startedAt) / 1_000_000}ms")
++                    throw Exception(
++                        "Timed out waiting for Mapple's site check after ${TIMEOUT_MS}ms. " +
++                            "Open Mapple in WebView once, let the page finish loading, then try again.",
++                    )
++                }
++            mappleLog("session: webview-load-success tokenPresent=${session.token.isNotBlank()} expiresAt=${session.expiresAtMs} elapsedMs=${(System.nanoTime() - startedAt) / 1_000_000}")
++            syncWebViewCookies()
++            return session
++        } finally {
++            finished.set(true)
++            handler.removeCallbacksAndMessages(creationToken)
++            withContext(NonCancellable + Dispatchers.Main.immediate) {
++                webViewRef.getAndSet(null)?.apply {
++                    mappleLog("session: webview-cleanup-start url=${diagnosticUrl(url)}")
++                    stopLoading()
++                    destroy()
++                    mappleLog("session: webview-cleanup-complete")
++                } ?: mappleLog("session: webview-cleanup-skipped reason=not-created")
++            }
++        }
++    }
++
++    private fun syncWebViewCookies() {
++        val url = baseUrl.toHttpUrl()
++        try {
++            CookieManager.getInstance().flush()
++            val cookieHeader = CookieManager.getInstance().getCookie(url.toString()).orEmpty()
++            val cookies = cookieHeader.split(';').mapNotNull { Cookie.parse(url, it.trim()) }
++            check(cookies.isNotEmpty()) { "WebView returned no site cookies" }
++
++            client.cookieJar.saveFromResponse(url, cookies)
++            val storedCookies = client.cookieJar.loadForRequest(url)
++            val transferred = cookies.any { cookie ->
++                storedCookies.any { stored -> stored.name == cookie.name && stored.value == cookie.value }
++            }
++            check(transferred) { "WebView cookies were not transferred to the OkHttp cookie jar" }
++            mappleLog("session: synced ${cookies.size} WebView cookies to OkHttp")
++        } catch (error: Exception) {
++            mappleLog("session: WebView cookie sync failed type=${error::class.simpleName}")
++            throw IllegalStateException("Mapple session cookie synchronization failed", error)
++        }
++    }
++
++    private suspend fun poll(ref: AtomicReference<WebView?>, failure: CompletableDeferred<Throwable>): PageSession {
++        val startNs = System.nanoTime()
++        var pollCount = 0
++        while (true) {
++            pollCount++
++            if (failure.isCompleted) throw failure.await()
++            val webView = ref.get()
++            if (webView != null) {
++                val parts = evaluate(webView)?.trim('"')?.split('|')
++                if (parts != null && parts.size == 2 && parts[0].length > 20) {
++                    val expiresAt = parts[1].toDoubleOrNull()?.toLong() ?: 0L
++                    if (expiresAt > System.currentTimeMillis()) {
++                        mappleLog("page session: token-ready polls=$pollCount tokenLength=${parts[0].length} expiresAt=$expiresAt elapsedMs=${(System.nanoTime() - startNs) / 1_000_000}")
++                        return PageSession(parts[0], expiresAt)
++                    }
++                }
++            }
++            if (pollCount == 1 || pollCount % 20 == 0) {
++                mappleLog("page session: waiting polls=$pollCount webViewReady=${webView != null} elapsedMs=${(System.nanoTime() - startNs) / 1_000_000}")
++            }
++            delay(POLL_MS)
++        }
++    }
++
++    private suspend fun evaluate(webView: WebView): String? = suspendCancellableCoroutine { cont ->
++        handler.post {
++            try {
++                webView.evaluateJavascript(READ_SESSION_JS) { cont.resume(it) }
++            } catch (e: Throwable) {
++                mappleLogError("session: evaluate-javascript-failed", e)
++                cont.resume(null)
++            }
++        }
++    }
++
++    @SuppressLint("SetJavaScriptEnabled")
++    private fun createWebView(failure: CompletableDeferred<Throwable>): WebView {
++        val webView = WebView(applicationContext)
++
++        with(webView.settings) {
++            javaScriptEnabled = true
++            domStorageEnabled = true
++        }
++        // The Turnstile widget runs in a cross-origin iframe and may need its own cookies.
++        CookieManager.getInstance().apply {
++            setAcceptCookie(true)
++            setAcceptThirdPartyCookies(webView, true)
++        }
++        mappleLog("webview: userAgent=${webView.settings.userAgentString}")
++
++        // An off-screen WebView reports a 0x0 window until it is laid out; widgets dislike that.
++        val metrics = applicationContext.resources.displayMetrics
++        webView.measure(
++            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
++            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
++        )
++        webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
++
++        webView.webViewClient = object : WebViewClient() {
++            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
++                mappleLog("session: page-start url=${diagnosticUrl(url)} title=${view?.title?.take(100)}")
++            }
++
++            override fun onPageFinished(view: WebView?, url: String?) {
++                mappleLog("session: page-finished url=${diagnosticUrl(url)} title=${view?.title?.take(100)} progress=${view?.progress}")
++            }
++
++            override fun onReceivedHttpError(
++                view: WebView?,
++                request: WebResourceRequest?,
++                errorResponse: android.webkit.WebResourceResponse?,
++            ) {
++                if (request?.isForMainFrame == true || (errorResponse?.statusCode?.let { it in 400..599 } == true)) {
++                    mappleLog(
++                        "session: HTTP ${errorResponse?.statusCode} main=${request?.isForMainFrame} " +
++                            "url=${diagnosticUrl(request?.url?.toString())}",
++                    )
++                }
++            }
++
++            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
++                mappleLog(
++                    "session: web-error main=${request?.isForMainFrame} code=${error?.errorCode} " +
++                        "description=${diagnosticError(error?.description?.toString())} " +
++                        "url=${diagnosticUrl(request?.url?.toString())}",
++                )
++                if (request?.isForMainFrame == true) {
++                    failure.complete(
++                        Exception(
++                            "Mapple page failed to load (WebView ${error?.errorCode}): " +
++                                diagnosticError(error?.description?.toString()),
++                        ),
++                    )
++                }
++            }
++
++            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
++                mappleLog("session: renderer-gone crashed=${detail?.didCrash()} priority=${detail?.rendererPriorityAtExit()}")
++                failure.complete(Exception("Mapple WebView process crashed"))
++                return true
++            }
++        }
++
++        webView.loadUrl("$baseUrl/")
++        return webView
++    }
++
++    private companion object {
++        const val TIMEOUT_MS = 60_000L
++        const val POLL_MS = 500L
++
++        // Returns "token|expiresAtMillis", or "" until the page has its session.
++        const val READ_SESSION_JS =
++            "(function(){var t=window.__REQUEST_TOKEN__,e=window.__REQUEST_TOKEN_EXPIRES_AT__;" +
++                "return (typeof t==='string'&&typeof e==='number')?(t+'|'+e):'';})()"
++    }
++}
++
++/**
++ * Rejects non-public destinations before a URL is handed to a WebView or media parser.
++ * The media OkHttp client also checks the connected socket address, which closes the
++ * DNS-rebinding gap for requests made through that client.
++ */
++internal fun isSafePublicHttpUrl(rawUrl: String): Boolean = runCatching {
++    val uri = URI(rawUrl)
++    val uriHost = uri.host?.takeIf { it.isNotBlank() } ?: return@runCatching false
++    if (uri.scheme !in listOf("http", "https") ||
++        uri.userInfo != null || uri.port > 65535
++    ) {
++        return@runCatching false
++    }
++    val host = uriHost.removePrefix("[").removeSuffix("]")
++    val addresses = InetAddress.getAllByName(host)
++    addresses.isNotEmpty() && addresses.all(::isPublicNetworkAddress)
++}.getOrDefault(false)
++
++internal fun isPublicNetworkAddress(address: InetAddress): Boolean {
++    if (address.isAnyLocalAddress || address.isLoopbackAddress ||
++        address.isLinkLocalAddress || address.isSiteLocalAddress ||
++        address.isMulticastAddress
++    ) {
++        return false
++    }
++
++    val bytes = address.address.map { it.toInt() and 0xFF }
++    return if (address is Inet4Address) {
++        val a = bytes[0]
++        val b = bytes[1]
++        when {
++            a == 0 || a == 10 || a == 127 -> false
++            a == 100 && b in 64..127 -> false // Shared address space (100.64/10)
++            a == 169 && b == 254 -> false
++            a == 172 && b in 16..31 -> false
++            a == 192 && b == 0 -> false
++            a == 192 && b == 168 -> false
++            a == 198 && b in 18..19 -> false // Benchmarking
++            a >= 224 -> false
++            else -> true
++        }
++    } else {
++        // IPv6 unique-local fc00::/7 and IPv4-mapped/compatible forms.
++        val first = bytes.firstOrNull() ?: return false
++        if ((first and 0xFE) == 0xFC) return false
++        val mappedV4 = bytes.size == 16 && bytes.take(10).all { it == 0 } &&
++            bytes[10] == 0xFF && bytes[11] == 0xFF
++        if (mappedV4) {
++            val v4 = InetAddress.getByAddress(bytes.takeLast(4).map { it.toByte() }.toByteArray())
++            return isPublicNetworkAddress(v4)
++        }
++        if (bytes.take(12).all { it == 0 }) return false
++        true
 +    }
 +}
