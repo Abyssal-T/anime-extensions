@@ -1,5 +1,5 @@
 diff --git a/src/en/mapple/build.gradle.kts b/src/en/mapple/build.gradle.kts
-index 4148532bd..cbe3c7e10 100644
+index 4148532..cbe3c7e 100644
 --- a/src/en/mapple/build.gradle.kts
 +++ b/src/en/mapple/build.gradle.kts
 @@ -6,7 +6,7 @@ plugins {
@@ -18,7 +18,7 @@ index 4148532bd..cbe3c7e10 100644
 +    implementation(project(":lib:vidsrcextractor"))
  }
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
-index 2a27d36cd..537d87477 100644
+index 2a27d36..537d874 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Dto.kt
 @@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.animeextension.en.mapple
@@ -52,10 +52,10 @@ index 2a27d36cd..537d87477 100644
  @Serializable
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
 new file mode 100644
-index 000000000..40f213eb7
+index 0000000..c7a3727
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,538 @@
+@@ -0,0 +1,530 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -77,10 +77,10 @@ index 000000000..40f213eb7
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
-+import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.SupervisorJob
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -432,14 +432,10 @@ index 000000000..40f213eb7
 +                // A scheme or port change is a different origin even when the host is unchanged.
 +                val destination = currentUrl.toHttpUrl()
 +                if (name.equals("Authorization", ignoreCase = true) &&
-+                    (
-+                        destination.scheme != originalUrl.scheme ||
-+                            !destination.host.equals(originalUrl.host, ignoreCase = true) ||
-+                            destination.port != originalUrl.port
-+                        )
-+                ) {
-+                    return@forEach
-+                }
++                    (destination.scheme != originalUrl.scheme ||
++                        !destination.host.equals(originalUrl.host, ignoreCase = true) ||
++                        destination.port != originalUrl.port)
++                ) return@forEach
 +                runCatching { builder.header(name, value) }
 +            }
 +            cookieManager.getCookie(currentUrl)?.takeIf { it.isNotBlank() }?.let { builder.header("Cookie", it) }
@@ -485,12 +481,7 @@ index 000000000..40f213eb7
 +    }
 +
 +    private fun blockedResourceResponse() = WebResourceResponse(
-+        "text/plain",
-+        "UTF-8",
-+        403,
-+        "Blocked",
-+        emptyMap(),
-+        java.io.ByteArrayInputStream(ByteArray(0)),
++        "text/plain", "UTF-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)),
 +    )
 +    private fun scheduleNudges(webView: WebView, token: Any) {
 +        NUDGE_DELAYS_MS.forEach { delay ->
@@ -517,13 +508,14 @@ index 000000000..40f213eb7
 +        up.recycle()
 +    }
 +
-+    private fun addStreamCandidate(streams: CopyOnWriteArrayList<String>, url: String): Boolean = synchronized(streams) {
-+        if (streams.size >= MAX_STREAM_CANDIDATES || url in streams) {
-+            false
-+        } else {
-+            streams.add(url)
++    private fun addStreamCandidate(streams: CopyOnWriteArrayList<String>, url: String): Boolean =
++        synchronized(streams) {
++            if (streams.size >= MAX_STREAM_CANDIDATES || url in streams) {
++                false
++            } else {
++                streams.add(url)
++            }
 +        }
-+    }
 +
 +    private fun sameSite(host: String?, embedHost: String): Boolean {
 +        val target = host?.lowercase()?.removePrefix("www.") ?: return false
@@ -556,8 +548,9 @@ index 000000000..40f213eb7
 +    private companion object {
 +        // vixsrc.to serves its HLS master playlist from /playlist/<id>?token=... (no .m3u8 in the
 +        // URL); its variant playlists carry a type= parameter.
-+        fun isStreamUrl(lower: String): Boolean = listOf(".m3u8", ".mpd", ".mp4", ".m4v").any(lower::contains) ||
-+            (lower.contains("/playlist/") && !lower.contains("type="))
++        fun isStreamUrl(lower: String): Boolean =
++            listOf(".m3u8", ".mpd", ".mp4", ".m4v").any(lower::contains) ||
++                (lower.contains("/playlist/") && !lower.contains("type="))
 +
 +        const val TIMEOUT_MS = 35_000L
 +        const val MAX_SUBTITLES = 20
@@ -582,7 +575,6 @@ index 000000000..40f213eb7
 +            "player.videasy.net",
 +            "player.videasy.to",
 +        )
-+
 +        // VidSrc publishes a rotating set of official embed mirrors. Only allow
 +        // navigation between these exact domains; unrelated ad redirects remain blocked.
 +        val VID_SRC_HOST_ALIASES = setOf("vidsrc.sh", "vidsrc2.ru", "vidsrc.ir")
@@ -595,7 +587,7 @@ index 000000000..40f213eb7
 +    }
 +}
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-index 4e408b63c..a6fb7896e 100644
+index 4e408b6..df3b719 100644
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 @@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.animeextension.en.mapple
@@ -614,7 +606,7 @@ index 4e408b63c..a6fb7896e 100644
  import keiyoushi.annotation.Source
  import keiyoushi.network.get
  import keiyoushi.network.post
-@@ -29,28 +31,45 @@ import keiyoushi.utils.parallelCatchingFlatMap
+@@ -29,13 +31,25 @@ import keiyoushi.utils.parallelCatchingFlatMap
  import keiyoushi.utils.parallelMap
  import keiyoushi.utils.parallelMapNotNull
  import keiyoushi.utils.parseAs
@@ -636,23 +628,23 @@ index 4e408b63c..a6fb7896e 100644
  import kotlinx.coroutines.withContext
 +import kotlinx.serialization.ExperimentalSerializationApi
  import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.JsonNames
  import kotlinx.serialization.encodeToString
  import kotlinx.serialization.json.Json
-+import kotlinx.serialization.json.JsonNames
  import okhttp3.Headers
- import okhttp3.HttpUrl
+@@ -43,7 +57,11 @@ import okhttp3.HttpUrl
  import okhttp3.HttpUrl.Companion.toHttpUrl
  import okhttp3.Request
-+import okhttp3.RequestBody.Companion.toRequestBody
  import okhttp3.Response
++import okhttp3.RequestBody.Companion.toRequestBody
 +import okio.Buffer
 +import java.io.IOException
  import java.security.MessageDigest
++import java.util.concurrent.atomic.AtomicReference
  import java.text.SimpleDateFormat
  import java.util.Date
  import java.util.Locale
-+import java.util.concurrent.atomic.AtomicReference
- import kotlin.comparisons.thenByDescending
+@@ -51,6 +69,7 @@ import kotlin.comparisons.thenByDescending
  import kotlin.coroutines.cancellation.CancellationException
  
  @Source
@@ -660,7 +652,7 @@ index 4e408b63c..a6fb7896e 100644
  abstract class Mapple :
      AnimeHttpSource(),
      ConfigurableAnimeSource {
-@@ -62,14 +81,79 @@ abstract class Mapple :
+@@ -62,14 +81,75 @@ abstract class Mapple :
      private val apiUrl = "https://api.themoviedb.org/3"
      private val subtitleApi = "https://sub.wyzie.io"
  
@@ -712,6 +704,7 @@ index 4e408b63c..a6fb7896e 100644
 +            .build()
 +    }
 +
++
 +    // External API calls carrying seeds or API keys must not forward credentials through redirects.
 +    // Keep the same DNS/socket destination checks as mediaClient, but require the API to respond
 +    // directly instead of following a cross-origin redirect.
@@ -725,12 +718,7 @@ index 4e408b63c..a6fb7896e 100644
      override val supportsLatest = true
  
 -    private val customJson by lazy { Json { explicitNulls = false } }
-+    private val customJson by lazy {
-+        Json {
-+            explicitNulls = false
-+            ignoreUnknownKeys = true
-+        }
-+    }
++    private val customJson by lazy { Json { explicitNulls = false; ignoreUnknownKeys = true } }
  
      private val EpisodeData.tvSlug: String
          get() = if (type == "tv") "$season-$episode" else ""
@@ -742,7 +730,7 @@ index 4e408b63c..a6fb7896e 100644
  
      private val apiKey: String
          get() = preferences.tmdbKeyPref.trim().ifBlank { TMDB_API_KEY }
-@@ -78,11 +162,181 @@ abstract class Mapple :
+@@ -78,11 +158,181 @@ abstract class Mapple :
          get() = preferences.wyzieKeyPref.trim().ifBlank { WYZIE_API_KEY }
  
      @Serializable
@@ -925,7 +913,7 @@ index 4e408b63c..a6fb7896e 100644
      )
  
      // ============================== Popular ===============================
-@@ -282,6 +536,7 @@ abstract class Mapple :
+@@ -282,6 +532,7 @@ abstract class Mapple :
          val title: String,
          val year: String,
          val tmdbId: String,
@@ -933,7 +921,7 @@ index 4e408b63c..a6fb7896e 100644
          val season: String? = null,
          val episode: String? = null,
          val type: String,
-@@ -305,6 +560,7 @@ abstract class Mapple :
+@@ -305,6 +556,7 @@ abstract class Mapple :
                              title = tv.name,
                              year = tv.firstAirDate?.take(4) ?: "",
                              tmdbId = tv.id.toString(),
@@ -941,7 +929,7 @@ index 4e408b63c..a6fb7896e 100644
                              season = season.seasonNumber.toString(),
                              episode = episode.episodeNumber.toString(),
                              type = "tv",
-@@ -329,6 +585,7 @@ abstract class Mapple :
+@@ -329,6 +581,7 @@ abstract class Mapple :
                  title = movie.title,
                  year = movie.releaseDate?.take(4) ?: "",
                  tmdbId = movie.id.toString(),
@@ -949,7 +937,7 @@ index 4e408b63c..a6fb7896e 100644
                  type = "movie",
              )
              val extraDataEncoded = jsonInstance.encodeToString(extraData)
-@@ -343,10 +600,14 @@ abstract class Mapple :
+@@ -343,10 +596,14 @@ abstract class Mapple :
          }
      }
      private fun buildApiHeaders(): Headers = headers.newBuilder()
@@ -968,7 +956,7 @@ index 4e408b63c..a6fb7896e 100644
          .build()
  
      private fun buildStreamHeaders(): Headers = headers.newBuilder()
-@@ -359,14 +620,118 @@ abstract class Mapple :
+@@ -359,14 +616,118 @@ abstract class Mapple :
  
      // ============================ Video Links =============================
      override suspend fun getVideoList(hoster: Hoster): List<Video> {
@@ -1010,7 +998,9 @@ index 4e408b63c..a6fb7896e 100644
 +            throw e
 +        }
 +    }
-+
+ 
+-        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
+-        val subtitles = getSubtitles(data.episodeData)
 +    private suspend fun resolveHosterVideos(
 +        hoster: Hoster,
 +        serverOneSubtitles: List<Track>? = null,
@@ -1026,8 +1016,7 @@ index 4e408b63c..a6fb7896e 100644
 +            }
 +        }
  
--        val streamUrl = resolveStreamUrl(data, apiHeaders, streamHeaders) ?: return emptyList()
--        val subtitles = getSubtitles(data.episodeData)
+-        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
 +        // Acquire the Server 1-specific permit first. Waiting for it must not occupy a shared
 +        // resolver slot needed by embed providers.
 +        val serverWait = System.nanoTime()
@@ -1041,8 +1030,7 @@ index 4e408b63c..a6fb7896e 100644
 +            }
 +        }
 +    }
- 
--        return extractVideos(hoster, streamUrl, streamHeaders, subtitles)
++
 +    private suspend fun resolveVideoList(
 +        hoster: Hoster,
 +        serverOneSubtitles: List<Track>? = null,
@@ -1093,7 +1081,7 @@ index 4e408b63c..a6fb7896e 100644
      }
  
      private suspend fun resolveStreamUrl(
-@@ -374,96 +739,1661 @@ abstract class Mapple :
+@@ -374,96 +735,1660 @@ abstract class Mapple :
          apiHeaders: Headers,
          streamHeaders: Headers,
      ): String? {
@@ -1224,10 +1212,7 @@ index 4e408b63c..a6fb7896e 100644
 +                mappleLog("stream rejected serverKey=${activeData.hosterKey} success=${streamResponse.success} hasData=${streamResponse.data != null}")
 +                return null
 +            }
- 
--        val streamResponse = runCatching {
--            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
--        }.getOrNull()
++
 +            val rawStreamUrl = streamResponse.data.streamUrl.takeIf(String::isNotBlank) ?: run {
 +                mappleLog("api: stream-url-rejected reason=blank")
 +                return null
@@ -1242,13 +1227,16 @@ index 4e408b63c..a6fb7896e 100644
 +        return null
 +    }
  
--        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
+-        val streamResponse = runCatching {
+-            client.get(streamRequestUrl, streamHeaders).parseAs<StreamEncryptedResponse>()
+-        }.getOrNull()
 +    private suspend fun refreshSessionTokens(data: HosterInternalData): HosterInternalData {
 +        invalidateSessionToken(data.requestToken)
 +        val (requestToken, playbackToken) = getPlaybackToken(data.episodeData, getRequestToken())
 +        return data.copy(requestToken = requestToken, playbackToken = playbackToken)
 +    }
-+
+ 
+-        return streamResponse?.takeIf { it.success && it.data != null }?.data?.streamUrl
 +    private suspend fun invalidateSessionToken(rejectedToken: String) {
 +        sessionMutex.withLock {
 +            if (cachedSessionToken == rejectedToken) {
@@ -1425,13 +1413,18 @@ index 4e408b63c..a6fb7896e 100644
 +        mappleLog("hosters: returned count=${orderedHosters.size} names=${orderedHosters.map { it.hosterName }} preloaded=${selectedHosters.map { it.hosterName }} activeJobs=${synchronized(preloadLock) { hosterPreloads.size }}")
 +        return orderedHosters
 +    }
-+
+ 
+-        val requestToken = getRequestToken()
+-        val playbackToken = getPlaybackToken(episodeData, requestToken)
 +    private fun embedUrl(playerBase: String, data: EpisodeData): String = if (data.type == "movie") {
 +        "${playerBase}movie/${data.tmdbId}"
 +    } else {
 +        "${playerBase}tv/${data.tmdbId}/${data.season ?: "1"}/${data.episode ?: "1"}"
 +    }
-+
+ 
+-        return HOSTERS.map { hosterEntry ->
+-            val internalData = jsonInstance.encodeToString(
+-                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
 +    private suspend fun getVideasyVideos(
 +        hoster: Hoster,
 +        embedUrl: String,
@@ -1959,15 +1952,16 @@ index 4e408b63c..a6fb7896e 100644
 +        // Only forward provider-supplied playback headers that are relevant to media
 +        // delivery. In particular, the signed CloudFront cookie is needed for VidLink's
 +        // WebKit/DASH lane; do not let arbitrary response fields become request headers.
-+        fun withProviderHeaders(base: Headers, values: Map<String, String>): Headers = base.newBuilder().apply {
-+            values.forEach { (name, value) ->
-+                if (name.lowercase() in setOf("cookie", "referer", "origin", "user-agent", "accept") &&
-+                    value.isNotBlank() && '\r' !in value && '\n' !in value
-+                ) {
-+                    set(name, value)
++        fun withProviderHeaders(base: Headers, values: Map<String, String>): Headers =
++            base.newBuilder().apply {
++                values.forEach { (name, value) ->
++                    if (name.lowercase() in setOf("cookie", "referer", "origin", "user-agent", "accept") &&
++                        value.isNotBlank() && '\r' !in value && '\n' !in value
++                    ) {
++                        set(name, value)
++                    }
 +                }
-+            }
-+        }.build()
++            }.build()
 +
 +        val subtitles = stream.captions.orEmpty().mapNotNull { caption ->
 +            val url = caption.url?.takeIf(String::isNotBlank) ?: return@mapNotNull null
@@ -2052,10 +2046,8 @@ index 4e408b63c..a6fb7896e 100644
 +                continue
 +            }
 +            if (mediaType == "tv" &&
-+                (
-+                    (entry.se != null && entry.se != episodeData.season?.toIntOrNull()) ||
-+                        (entry.ep != null && entry.ep != episodeData.episode?.toIntOrNull())
-+                    )
++                ((entry.se != null && entry.se != episodeData.season?.toIntOrNull()) ||
++                    (entry.ep != null && entry.ep != episodeData.episode?.toIntOrNull()))
 +            ) {
 +                mappleLog("vidlink: quality-skipped quality=$quality reason=episode-identity-mismatch")
 +                continue
@@ -2233,7 +2225,7 @@ index 4e408b63c..a6fb7896e 100644
 +        }.sortedByDescending { it.second }.toList()
 +        val playlistUrls = (
 +            mirrorPlaylists.map { it.third } + listOfNotNull(playlistBase?.let(::buildPlaylistUrl))
-+            ).distinct()
++        ).distinct()
 +        if (playlistUrls.isEmpty()) {
 +            throw IOException("VixSrc embed page did not expose any trusted playlist URLs")
 +        }
@@ -2563,9 +2555,7 @@ index 4e408b63c..a6fb7896e 100644
 +            .set("Accept", "*/*")
 +            .set("Accept-Language", "en-US,en;q=0.9")
 +            .build()
- 
--        val requestToken = getRequestToken()
--        val playbackToken = getPlaybackToken(episodeData, requestToken)
++
 +        mappleLog("embed: sniff-start server=${hoster.hosterName} url=${diagnosticUrl(embedUrl)}")
 +        val sniffStarted = System.nanoTime()
 +        val sniffed = embedSniffer.sniff(embedUrl) { candidate ->
@@ -2640,10 +2630,7 @@ index 4e408b63c..a6fb7896e 100644
 +                mappleLogError("embed: candidate-extraction-stack server=${hoster.hosterName} index=${index + 1}", e)
 +                emptyList()
 +            }
- 
--        return HOSTERS.map { hosterEntry ->
--            val internalData = jsonInstance.encodeToString(
--                HosterInternalData(hosterEntry.key, requestToken, playbackToken, episodeData),
++
 +            currentCoroutineContext().ensureActive()
 +            mappleLog("embed: candidate-extraction-finish server=${hoster.hosterName} index=${index + 1} variants=${variants.size} qualities=${variants.map { it.videoTitle }} elapsedMs=${(System.nanoTime() - extractStarted) / 1_000_000}")
 +            val adaptive = Video(
@@ -2790,7 +2777,7 @@ index 4e408b63c..a6fb7896e 100644
 -            compareByDescending<Video> { it.videoTitle.contains(quality) }
 -                .thenByDescending { video -> qualityValues.indexOfFirst { video.videoTitle.contains(it) } },
 -        )
-+        mappleLog("videos: sort-start count=$size qualityPreference=$quality")
++        mappleLog("videos: sort-start count=${size} qualityPreference=$quality")
 +        // Keep the adaptive stream first in Auto mode; quality-specific variants remain selectable.
 +        val sorted = if (quality == "auto") {
 +            sortedWith(
@@ -2818,7 +2805,7 @@ index 4e408b63c..a6fb7896e 100644
      private suspend fun getSubtitles(data: EpisodeData): List<Track> {
          val url = if (data.type == "movie") {
              "$subtitleApi/search?id=${data.tmdbId}"
-@@ -471,30 +2401,80 @@ abstract class Mapple :
+@@ -471,30 +2396,83 @@ abstract class Mapple :
              "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
          }
  
@@ -2880,23 +2867,26 @@ index 4e408b63c..a6fb7896e 100644
          }
      }
  
-+    private class PlaybackSessionRejectedException(endpoint: String, status: Int) : IOException("$endpoint rejected the cached request token (HTTP $status)")
++    private class PlaybackSessionRejectedException(endpoint: String, status: Int) :
++        IOException("$endpoint rejected the cached request token (HTTP $status)")
 +
      private suspend fun getPlaybackToken(
          episodeData: EpisodeData,
          requestToken: String,
-+    ): Pair<String, String> = try {
-+        requestToken to getPlaybackTokenOnce(episodeData, requestToken)
-+    } catch (e: PlaybackSessionRejectedException) {
-+        mappleLog("playback-session: rejected-request-token; invalidating and retrying once")
-+        invalidateSessionToken(requestToken)
-+        val refreshedToken = getRequestToken()
-+        if (refreshedToken == requestToken) throw e
-+        try {
-+            refreshedToken to getPlaybackTokenOnce(episodeData, refreshedToken)
-+        } catch (retryError: PlaybackSessionRejectedException) {
-+            invalidateSessionToken(refreshedToken)
-+            throw retryError
++    ): Pair<String, String> {
++        return try {
++            requestToken to getPlaybackTokenOnce(episodeData, requestToken)
++        } catch (e: PlaybackSessionRejectedException) {
++            mappleLog("playback-session: rejected-request-token; invalidating and retrying once")
++            invalidateSessionToken(requestToken)
++            val refreshedToken = getRequestToken()
++            if (refreshedToken == requestToken) throw e
++            try {
++                refreshedToken to getPlaybackTokenOnce(episodeData, refreshedToken)
++            } catch (retryError: PlaybackSessionRejectedException) {
++                invalidateSessionToken(refreshedToken)
++                throw retryError
++            }
 +        }
 +    }
 +
@@ -2906,7 +2896,7 @@ index 4e408b63c..a6fb7896e 100644
      ): String {
          val initPayload = PlaybackInitRequest(
              mediaId = episodeData.tmdbId.toInt(),
-@@ -512,14 +2492,23 @@ abstract class Mapple :
+@@ -512,14 +2490,23 @@ abstract class Mapple :
              .build()
  
          // First call: get challenge
@@ -2933,7 +2923,7 @@ index 4e408b63c..a6fb7896e 100644
              return challengeResponse.token
          }
  
-@@ -529,9 +2518,13 @@ abstract class Mapple :
+@@ -529,9 +2516,13 @@ abstract class Mapple :
  
          // Solve PoW
          val pow = challengeResponse.pow
@@ -2948,7 +2938,7 @@ index 4e408b63c..a6fb7896e 100644
          val powPayload = initPayload.copy(
              pow = PowSolution(
                  challengeId = pow.challengeId,
-@@ -539,27 +2532,147 @@ abstract class Mapple :
+@@ -539,27 +2530,147 @@ abstract class Mapple :
              ),
          )
  
@@ -3105,7 +3095,7 @@ index 4e408b63c..a6fb7896e 100644
  
      private suspend fun solvePow(challenge: String, difficulty: Int): String = withContext(Dispatchers.Default) {
          val digest = MessageDigest.getInstance("SHA-256")
-@@ -567,6 +2680,7 @@ abstract class Mapple :
+@@ -567,6 +2678,7 @@ abstract class Mapple :
          val hash = ByteArray(32)
          var nonce = 0L
          val maxAttempts = 50_000_000L // Matched to Web Worker cap
@@ -3113,7 +3103,7 @@ index 4e408b63c..a6fb7896e 100644
  
          while (nonce < maxAttempts) {
              if (nonce % 10_000L == 0L) {
-@@ -579,10 +2693,12 @@ abstract class Mapple :
+@@ -579,10 +2691,12 @@ abstract class Mapple :
              digest.digest(hash, 0, 32) // Writes into buffer without allocating
  
              if (countLeadingZeroBits(hash) >= difficulty) {
@@ -3126,7 +3116,7 @@ index 4e408b63c..a6fb7896e 100644
          throw Exception("PoW solve exceeded max attempts (difficulty=$difficulty)")
      }
  
-@@ -615,16 +2731,40 @@ abstract class Mapple :
+@@ -615,16 +2729,40 @@ abstract class Mapple :
      private val SharedPreferences.wyzieKeyPref by preferences.delegate(PREF_WYZIE_KEY_KEY, PREF_WYZIE_KEY_DEFAULT)
  
      private fun SharedPreferences.clearOldPrefs(): SharedPreferences {
@@ -3175,7 +3165,7 @@ index 4e408b63c..a6fb7896e 100644
          return this
      }
  
-@@ -697,13 +2837,11 @@ abstract class Mapple :
+@@ -697,13 +2835,11 @@ abstract class Mapple :
              onChange = { _, _ -> true },
          )
  
@@ -3192,7 +3182,7 @@ index 4e408b63c..a6fb7896e 100644
              default = PREF_SERVER_DEFAULT,
              summary = "%s",
          )
-@@ -711,9 +2849,9 @@ abstract class Mapple :
+@@ -711,9 +2847,9 @@ abstract class Mapple :
          screen.addSetPreference(
              key = PREF_HOSTERS_KEY,
              title = "Enable/Disable Hosts",
@@ -3205,7 +3195,7 @@ index 4e408b63c..a6fb7896e 100644
              default = DEFAULT_ENABLED_HOSTERS,
          )
      }
-@@ -750,9 +2888,11 @@ abstract class Mapple :
+@@ -750,9 +2886,11 @@ abstract class Mapple :
          private const val PREF_LATEST_DEFAULT = "movie"
  
          private const val PREF_QUALITY_KEY = "pref_quality"
@@ -3220,7 +3210,7 @@ index 4e408b63c..a6fb7896e 100644
  
          private const val PREF_SUB_KEY = "pref_sub"
          private const val PREF_SUB_DEFAULT = "en"
-@@ -764,36 +2904,79 @@ abstract class Mapple :
+@@ -764,36 +2902,79 @@ abstract class Mapple :
  
          private const val PREF_WYZIE_KEY_KEY = "pref_wyzie_key"
          private const val PREF_WYZIE_KEY_DEFAULT = ""
@@ -3280,11 +3270,12 @@ index 4e408b63c..a6fb7896e 100644
 +        private val EMBED_SERVERS = listOf(
 +            EmbedServer(2, "Most reliable", "https://vidfast.vc/"),
 +            EmbedServer(3, "Fast", "https://vidlink.pro/"),
-+
++            
 +            EmbedServer(5, "Backup", "https://vidsrc.sh/embed/"),
 +            EmbedServer(6, "Multi-audio", "https://vixsrc.to/"),
-+        )
-+
+         )
+ 
+-        private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
 +        private const val EMBED_PREFIX = "embed|"
 +        private val VIXSRC_PLAYLIST_HOSTS = setOf("vixsrc.to", "vixcloud.co", "www.vixcloud.co", "vixcloud.cc", "www.vixcloud.cc")
 +        private val VIXSRC_CAN_PLAY_FHD_REGEX = Regex("""window\.canPlayFHD\s*=\s*(\w+)""")
@@ -3302,9 +3293,8 @@ index 4e408b63c..a6fb7896e 100644
 +            VideasyBackendProfile(VIDEASY_API_BASE, "cdn", "sources-with-title", "https://player.videasy.to"),
 +            VideasyBackendProfile(VIDEASY_API_BASE, "m4uhd", "sources-with-title", "https://player.videasy.to"),
 +            VideasyBackendProfile(VIDEASY_API_BASE, "vsrc", "sources-with-title", "https://player.videasy.to"),
-         )
- 
--        private val DEFAULT_ENABLED_HOSTERS = HOSTERS.take(3).map { it.name }.toSet()
++        )
++
 +        private val ALL_HOSTER_NAMES = HOSTERS.map { it.name } + EMBED_SERVERS.map { it.name }
 +        private val ALL_HOSTER_LABELS = HOSTERS.map { it.label } + EMBED_SERVERS.map { it.name }
 +
@@ -3323,10 +3313,10 @@ index 4e408b63c..a6fb7896e 100644
              Pair("ar", "Arabic"),
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
 new file mode 100644
-index 000000000..e93516f0f
+index 0000000..7b2fad3
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/SiteSession.kt
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,334 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -3352,11 +3342,11 @@ index 000000000..e93516f0f
 +import okhttp3.Cookie
 +import okhttp3.HttpUrl.Companion.toHttpUrl
 +import okhttp3.OkHttpClient
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicReference
 +import java.net.Inet4Address
 +import java.net.InetAddress
 +import java.net.URI
-+import java.util.concurrent.atomic.AtomicBoolean
-+import java.util.concurrent.atomic.AtomicReference
 +import kotlin.coroutines.resume
 +
 +private val diagnosticSequence = java.util.concurrent.atomic.AtomicLong(0)
@@ -3607,6 +3597,7 @@ index 000000000..e93516f0f
 +    }
 +}
 +
++
 +/**
 + * Rejects non-public destinations before a URL is handed to a WebView or media parser.
 + * The media OkHttp client also checks the connected socket address, which closes the
@@ -3629,9 +3620,7 @@ index 000000000..e93516f0f
 +    if (address.isAnyLocalAddress || address.isLoopbackAddress ||
 +        address.isLinkLocalAddress || address.isSiteLocalAddress ||
 +        address.isMulticastAddress
-+    ) {
-+        return false
-+    }
++    ) return false
 +
 +    val bytes = address.address.map { it.toInt() and 0xFF }
 +    return if (address is Inet4Address) {

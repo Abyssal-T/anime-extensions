@@ -1,6 +1,6 @@
 {
   "sourceBranch": "mapple-fixes",
-  "sourceCommit": "6ae03fc435a219897a709f5a40e396e732b1c31f",
-  "buildStatus": "success",
-  "workflowRun": "https://github.com/Abyssal-T/anime-extensions/actions/runs/49420303719"
+  "sourceCommit": "18fab0b3ce943ce8dcc97e19ed184b5259be98c9",
+  "buildStatus": "pending",
+  "workflowRun": null
 }
