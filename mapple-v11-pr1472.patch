@@ -921,7 +921,7 @@ new file mode 100644
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-@@ -1,819 +1,3006 @@
+@@ -1,819 +1,3044 @@
 -package eu.kanade.tachiyomi.animeextension.en.mapple
 -
 -import android.content.SharedPreferences
@@ -3073,11 +3073,10 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
-+            mappleLog("vidfast: staged-handshake-unavailable type=${e::class.simpleName} message=${diagnosticError(e.message)}; trying version=1 handshake")
++            mappleLog("vidfast: staged-handshake-unavailable type=${e::class.simpleName} message=${diagnosticError(e.message)}; trying legacy handshake")
 +            val legacyUrl = VIDFAST_DECRYPTION_BASE.toHttpUrl().newBuilder()
 +                .addPathSegment("enc-vidfast")
 +                .addQueryParameter("text", token)
-+                
 +                .build()
 +            val legacy = protectedApiClient.newCall(
 +                Request.Builder().url(legacyUrl).headers(initHeaders).get().build(),
@@ -3460,7 +3459,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        return videos.filter { video ->
 +            val videoUrl = runCatching { video.videoUrl.toHttpUrl() }.getOrNull()
 +            isSafePublicHttpUrl(video.videoUrl) &&
-+                (video.headers["Cookie"] == null || videoUrl?.host == VIDLINK_DASH_HOST)
++                (video.headers?.get("Cookie") == null || videoUrl?.host == VIDLINK_DASH_HOST)
 +        }.distinctBy { it.videoUrl }
 +    }
 +
@@ -4678,7 +4677,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            "Ares" to "s16",
 +        ).map { (god, key) -> HosterEntry("Server 1 - $god", key) }
 +
-+        // Servers 2-6 = the site's third-party embed players, with the site's own descriptions.
++        // Remaining numbered servers use third-party embed players, with the site's own descriptions.
 +        // Server 3 serves DASH (an MPD manifest plus fragmented media segments).
 +        // Embed manifests are validated by content before selecting the HLS or DASH extractor.
 +        private class EmbedServer(val number: Int, val description: String, val baseUrl: String) {
@@ -4688,7 +4687,6 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        private val EMBED_SERVERS = listOf(
 +            EmbedServer(2, "Most reliable", "https://vidfast.vc/"),
 +            EmbedServer(3, "Fast", "https://vidlink.pro/"),
-+            
 +            EmbedServer(5, "Backup", "https://vidsrc.sh/embed/"),
 +            EmbedServer(6, "Multi-audio", "https://vixsrc.to/"),
 +        )
