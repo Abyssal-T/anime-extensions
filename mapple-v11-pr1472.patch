@@ -52,7 +52,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Embe
 new file mode 100644
 --- /dev/null
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/EmbedSniffer.kt
-@@ -0,0 +1,526 @@
+@@ -0,0 +1,530 @@
 +package eu.kanade.tachiyomi.animeextension.en.mapple
 +
 +import android.annotation.SuppressLint
@@ -524,7 +524,8 @@ new file mode 100644
 +        val source = sourceHost.lowercase().removePrefix("www.")
 +        val target = targetHost.lowercase().removePrefix("www.")
 +        return (source in VIDFAST_HOST_ALIASES && target in VIDFAST_HOST_ALIASES) ||
-+            (source in VIDEASY_HOST_ALIASES && target in VIDEASY_HOST_ALIASES)
++            (source in VIDEASY_HOST_ALIASES && target in VIDEASY_HOST_ALIASES) ||
++            (source in VID_SRC_HOST_ALIASES && target in VID_SRC_HOST_ALIASES)
 +    }
 +
 +    private class EmbedDiagnostics {
@@ -571,6 +572,9 @@ new file mode 100644
 +            "player.videasy.net",
 +            "player.videasy.to",
 +        )
++        // VidSrc publishes a rotating set of official embed mirrors. Only allow
++        // navigation between these exact domains; unrelated ad redirects remain blocked.
++        val VID_SRC_HOST_ALIASES = setOf("vidsrc.sh", "vidsrc2.ru", "vidsrc.ir")
 +
 +        const val PLAY_JS =
 +            "(function(){try{var v=document.querySelector('video');if(v){v.muted=true;if(v.play)v.play();}" +
@@ -921,7 +925,7 @@ new file mode 100644
 diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 --- a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 +++ b/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
-@@ -1,819 +1,3004 @@
+@@ -1,819 +1,3000 @@
 -package eu.kanade.tachiyomi.animeextension.en.mapple
 -
 -import android.content.SharedPreferences
@@ -3004,9 +3008,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            .set("Accept", "application/json")
 +            .build()
 +
-+        // Newer enc-dec deployments use a two-stage handshake. Keep the
-+        // version=1 route as a fallback because older VidFast integrations still
-+        // expose the server/stream endpoints directly from the first response.
++        // The current EncDec VidFast contract is a two-stage handshake. The
++        // CSRF token returned by stage 1 must accompany both the stage-1 POST
++        // and the stage-2 GET.
 +        suspend fun stagedHandshake(): VidFastInitDto? {
 +            val stage1Url = VIDFAST_DECRYPTION_BASE.toHttpUrl().newBuilder()
 +                .addPathSegment("enc-vidfast")
@@ -3056,7 +3060,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +                .addQueryParameter("stage", "2")
 +                .build()
 +            val stage2 = protectedApiClient.newCall(
-+                Request.Builder().url(stage2Url).headers(initHeaders).get().build(),
++                Request.Builder().url(stage2Url).headers(stage1Headers).get().build(),
 +            ).await().use { response ->
 +                if (!response.isSuccessful) {
 +                    throw IOException("VidFast stage-2 handshake returned HTTP ${response.code}")
@@ -3067,29 +3071,9 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            return stage2.result
 +        }
 +
-+        val handshake = try {
-+            stagedHandshake()?.takeIf { !it.servers.isNullOrBlank() && !it.stream.isNullOrBlank() }
-+                ?: throw IOException("VidFast staged handshake returned no endpoints")
-+        } catch (e: CancellationException) {
-+            throw e
-+        } catch (e: Exception) {
-+            mappleLog("vidfast: staged-handshake-unavailable type=${e::class.simpleName} message=${diagnosticError(e.message)}; trying legacy handshake")
-+            val legacyUrl = VIDFAST_DECRYPTION_BASE.toHttpUrl().newBuilder()
-+                .addPathSegment("enc-vidfast")
-+                .addQueryParameter("text", token)
-+                .build()
-+            val legacy = protectedApiClient.newCall(
-+                Request.Builder().url(legacyUrl).headers(initHeaders).get().build(),
-+            ).await().use { response ->
-+                if (!response.isSuccessful) {
-+                    throw IOException("VidFast legacy handshake returned HTTP ${response.code}")
-+                }
-+                customJson.decodeFromString<VidFastInitResponseDto>(response.body?.string().orEmpty())
-+            }
-+            if (legacy.status != 200) throw IOException("VidFast legacy handshake failed")
-+            legacy.result?.takeIf { !it.servers.isNullOrBlank() && !it.stream.isNullOrBlank() }
-+                ?: throw IOException("VidFast legacy handshake returned no endpoints")
-+        }
++        val handshake = stagedHandshake()?.takeIf {
++            !it.servers.isNullOrBlank() && !it.stream.isNullOrBlank()
++        } ?: throw IOException("VidFast staged handshake returned no endpoints")
 +        val serversUrl = handshake.servers?.let(::validatedVidFastEndpoint)
 +            ?: throw IOException("VidFast returned an invalid servers endpoint")
 +        val streamBase = handshake.stream?.let(::validatedVidFastEndpoint)
@@ -3459,7 +3443,7 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        return videos.filter { video ->
 +            val videoUrl = runCatching { video.videoUrl.toHttpUrl() }.getOrNull()
 +            isSafePublicHttpUrl(video.videoUrl) &&
-+                (video.headers?.get("Cookie") == null || videoUrl?.host == VIDLINK_DASH_HOST)
++                (video.headers["Cookie"] == null || videoUrl?.host == VIDLINK_DASH_HOST)
 +        }.distinctBy { it.videoUrl }
 +    }
 +
@@ -3549,12 +3533,15 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        }
 +
 +        val playlistBase = rawPlaylist?.let { originUrl.resolve(it) }
-+        if (playlistBase != null &&
-+            (playlistBase.scheme != "https" ||
-+                playlistBase.host !in VIXSRC_PLAYLIST_HOSTS ||
-+                !isSafePublicHttpUrl(playlistBase.toString()))
-+        ) {
-+            throw IOException("VixSrc returned an untrusted or non-public playlist URL")
++        if (playlistBase != null) {
++            val trustedHost = playlistBase.host in VIXSRC_PLAYLIST_HOSTS
++            val publicDestination = isSafePublicHttpUrl(playlistBase.toString())
++            if (playlistBase.scheme != "https" || !trustedHost || !publicDestination) {
++                throw IOException(
++                    "VixSrc rejected playlist destination scheme=${playlistBase.scheme} " +
++                        "host=${playlistBase.host} trustedHost=$trustedHost public=$publicDestination",
++                )
++            }
 +        }
 +        // VixSrc only permits the FHD rendition set when the embed session
 +        // explicitly advertises it. Sending h=1 unconditionally can make the
@@ -4156,19 +4143,31 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +            "$subtitleApi/search?id=${data.tmdbId}&season=${data.season}&episode=${data.episode}"
 +        }
 +
++        val subLimit = (preferences.subLimitPref.toIntOrNull() ?: PREF_SUB_LIMIT_DEFAULT.toInt())
++            .coerceIn(0, 100)
++        val preferredSubLang = preferences.subLangPref.trim()
 +        val subUrl = url.toHttpUrl().newBuilder().apply {
 +            addQueryParameter("key", wyzieApiKey)
++            addQueryParameter("format", "srt,vtt")
++            preferredSubLang.takeIf(String::isNotBlank)?.let {
++                addQueryParameter("language", it)
++            }
 +        }.build()
 +
 +        val startedAt = System.nanoTime()
-+        mappleLog("subtitles: request-start mediaId=${data.tmdbId} type=${data.type} season=${data.season ?: "-"} episode=${data.episode ?: "-"} endpoint=${diagnosticUrl(subUrl.toString())}")
++        mappleLog("subtitles: request-start mediaId=${data.tmdbId} type=${data.type} season=${data.season ?: "-"} episode=${data.episode ?: "-"} language=${preferredSubLang.ifBlank { "default" }} endpoint=${diagnosticUrl(subUrl.toString())}")
 +        return try {
-+            val subLimit = (preferences.subLimitPref.toIntOrNull() ?: PREF_SUB_LIMIT_DEFAULT.toInt())
-+                .coerceIn(0, 100)
-+            val preferredSubLang = preferences.subLangPref.trim()
-+
-+            val subtitles = protectedApiClient.get(subUrl).use { response ->
++            val subtitles = protectedApiClient.newCall(
++                Request.Builder().url(subUrl).get().build(),
++            ).await().use { response ->
 +                mappleLog("subtitles: http-response status=${response.code} contentType=${response.header("Content-Type")} contentLength=${response.body?.contentLength()}")
++                if (response.code == 404) {
++                    mappleLog("subtitles: no-results mediaId=${data.tmdbId} type=${data.type}; provider returned 404")
++                    return emptyList()
++                }
++                if (!response.isSuccessful) {
++                    throw IOException("Wyzie subtitle search returned HTTP ${response.code}")
++                }
 +                response.parseAs<List<SubtitleDto>>()
 +            }.asSequence()
 +                .filter { it.url.isNotBlank() && isSafePublicHttpUrl(it.url) }
@@ -4687,12 +4686,13 @@ diff --git a/src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapp
 +        private val EMBED_SERVERS = listOf(
 +            EmbedServer(2, "Most reliable", "https://vidfast.vc/"),
 +            EmbedServer(3, "Fast", "https://vidlink.pro/"),
++            
 +            EmbedServer(5, "Backup", "https://vidsrc.sh/embed/"),
 +            EmbedServer(6, "Multi-audio", "https://vixsrc.to/"),
 +        )
 +
 +        private const val EMBED_PREFIX = "embed|"
-+        private val VIXSRC_PLAYLIST_HOSTS = setOf("vixsrc.to", "vixcloud.co", "vixcloud.cc")
++        private val VIXSRC_PLAYLIST_HOSTS = setOf("vixsrc.to", "vixcloud.co", "www.vixcloud.co", "vixcloud.cc", "www.vixcloud.cc")
 +        private val VIXSRC_CAN_PLAY_FHD_REGEX = Regex("""window\.canPlayFHD\s*=\s*(\w+)""")
 +        private val VIXSRC_SERVERS_REGEX = Regex("""\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"active"\s*:\s*([^,]+)\s*,\s*"url"\s*:\s*"([^"]+)"\s*\}""")
 +        private const val VIDLINK_BASE_URL = "https://vidlink.pro"
