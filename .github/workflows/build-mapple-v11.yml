@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - mapple-v11-build-artifacts
-    paths:
-      - '.github/workflows/build-mapple-v11.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,12 +19,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout exact PR base
+      - name: Checkout latest PR source branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 19fc125fbc867615e34ce09b7c82f4444d704c87
+          ref: mapple-fixes
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Record source revision
+        run: |
+          set -euo pipefail
+          echo "Building mapple-fixes at $(git rev-parse HEAD)"
+          grep -q 'versionCode = 11' src/en/mapple/build.gradle.kts
+          test -f src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 
       - name: Set up Java 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -36,22 +41,6 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Apply the current PR patch
-        env:
-          PATCH_COMMIT: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "19fc125fbc867615e34ce09b7c82f4444d704c87"
-          git fetch --no-tags --depth=1 origin "$PATCH_COMMIT"
-          git show FETCH_HEAD:mapple-v11-pr1472.patch > "$RUNNER_TEMP/mapple-v11-pr1472.patch"
-          test -s "$RUNNER_TEMP/mapple-v11-pr1472.patch"
-          git apply --check "$RUNNER_TEMP/mapple-v11-pr1472.patch"
-          git apply --whitespace=error "$RUNNER_TEMP/mapple-v11-pr1472.patch"
-          grep -q 'versionCode = 11' src/en/mapple/build.gradle.kts
-          grep -q 'implementation(project(":lib:vidsrcextractor"))' src/en/mapple/build.gradle.kts
-          test -d lib/vidsrcextractor
-          git diff --check
 
       - name: Load only the Mapple module
         run: |
@@ -72,7 +61,7 @@ jobs:
       - name: Build Mapple debug APK
         run: ./gradlew :src:en:mapple:assembleDebug --no-daemon --stacktrace
 
-      - name: Collect APK and formatted patch
+      - name: Collect APK and formatted source diff
         run: |
           set -euo pipefail
           mkdir -p out
@@ -81,7 +70,7 @@ jobs:
           cp "$APK_PATH" out/mapple-v11.apk
           git add -N src/en/mapple
           git diff --binary HEAD -- src/en/mapple > out/mapple-v11-formatted.patch
-          test -s out/mapple-v11-formatted.patch
+          git rev-parse HEAD > out/source-commit.txt
           ls -lh out/
 
       - name: Upload build outputs
