@@ -1,4 +1,5 @@
 name: Build Mapple v11 diagnostics (isolated debug branch)
+# Rebuilds the isolated Mapple diagnostics source; never touches the PR branch.
 
 on:
   push:
