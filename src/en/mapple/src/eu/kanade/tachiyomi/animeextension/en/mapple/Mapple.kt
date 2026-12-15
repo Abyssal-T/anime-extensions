@@ -2941,7 +2941,7 @@ abstract class Mapple :
                 try {
                     val catalog = getPopularAnime(1).animes
                     for (mediaType in listOf("movie", "tv")) {
-                        val candidates = catalog.filter { it.url.startsWith("$mediaType/") }
+                        val candidates = catalog.filter { animeUrlRegex.find(it.url)?.groupValues?.get(1) == mediaType }
                         val title = candidates.randomOrNull()
                         if (title == null) {
                             appendLine("$mediaType: no sample found in trending catalog")
