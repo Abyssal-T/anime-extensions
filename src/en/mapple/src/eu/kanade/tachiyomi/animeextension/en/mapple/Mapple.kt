@@ -2962,10 +2962,31 @@ abstract class Mapple :
                         val episodeData = jsonInstance.decodeFromString<EpisodeData>(episode.url.substringAfter('#', ""))
                         val hosters = buildFallbackHosters(episodeData)
                         appendLine("Enabled servers: ${hosters.size}")
+                        val sharedServerOnePreparation = if (hosters.any { !it.internalData.startsWith(EMBED_PREFIX) }) {
+                            try {
+                                val tokens = getPlaybackToken(episodeData, getRequestToken())
+                                ServerOnePreparation(tokens, getSubtitles(episodeData))
+                            } catch (e: Exception) {
+                                appendLine("Server 1 shared preparation: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                                null
+                            }
+                        } else {
+                            null
+                        }
                         for (hoster in hosters) {
                             val startedAt = System.nanoTime()
                             try {
-                                val videos = withTimeoutOrNull(25_000L) { resolveHosterVideos(hoster) }
+                                val videos = withTimeoutOrNull(25_000L) {
+                                    if (hoster.internalData.startsWith(EMBED_PREFIX)) {
+                                        resolveHosterVideos(hoster)
+                                    } else {
+                                        resolveHosterVideos(
+                                            hoster,
+                                            sharedServerOnePreparation?.subtitles,
+                                            sharedServerOnePreparation?.tokens,
+                                        )
+                                    }
+                                }
                                 val elapsed = (System.nanoTime() - startedAt) / 1_000_000
                                 when {
                                     videos == null -> appendLine("${hoster.hosterName}: TIMEOUT after 25s")
