@@ -19,17 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout latest PR source branch
+      - name: Checkout isolated debug branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: mapple-fixes
+          ref: mapple-debug-log-export
           fetch-depth: 0
           persist-credentials: true
 
       - name: Record source revision
         run: |
           set -euo pipefail
-          echo "Building mapple-fixes at $(git rev-parse HEAD)"
+          echo "Building mapple-debug-log-export at $(git rev-parse HEAD)"
           grep -q 'versionCode = 11' src/en/mapple/build.gradle.kts
           test -f src/en/mapple/src/eu/kanade/tachiyomi/animeextension/en/mapple/Mapple.kt
 
@@ -60,7 +60,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add src/en/mapple
             git commit -m "Format Mapple v11 source"
-            git push origin HEAD:mapple-fixes
+            git push origin HEAD:mapple-debug-log-export
           fi
 
       - name: Verify formatting and patch integrity
