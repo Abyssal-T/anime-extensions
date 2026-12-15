@@ -403,7 +403,7 @@ abstract class Mapple :
             addQueryParameter("sort_by", if (mediaType == "movie") "primary_release_date.desc" else "first_air_date.desc")
             addQueryParameter("page", page.toString())
             addQueryParameter("vote_count.gte", "50")
-            addQueryParameter("primary_release_date.lte", date)
+            addQueryParameter(if (mediaType == "movie") "primary_release_date.lte" else "first_air_date.lte", date)
         }.build()
     }
 
