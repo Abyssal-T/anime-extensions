@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.animeextension.en.mapple
 
+import android.content.Intent
 import android.content.SharedPreferences
 import android.text.InputType
 import android.util.Base64
+import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animeextension.BuildConfig
@@ -40,6 +42,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -2926,7 +2930,89 @@ abstract class Mapple :
         return this
     }
 
+
+    private fun runDiagnosticsAndShare(context: android.content.Context) {
+        preloadScope.launch {
+            val report = buildString {
+                appendLine("Mapple diagnostics")
+                appendLine("Date: ${Date()}")
+                appendLine("Source: Mapple v11")
+                appendLine("Mode: resolver checks only; playback is not tested")
+                appendLine()
+                try {
+                    val catalog = getPopularAnime(1).animes
+                    for (mediaType in listOf("movie", "tv")) {
+                        val candidates = catalog.filter { it.url.startsWith("$mediaType/") }
+                        val title = candidates.randomOrNull()
+                        if (title == null) {
+                            appendLine("$mediaType: no sample found in trending catalog")
+                            appendLine()
+                            continue
+                        }
+                        appendLine("=== ${mediaType.uppercase(Locale.ROOT)}: ${title.title} ===")
+                        val details = getAnimeDetails(title)
+                        val episodes = getEpisodeList(details)
+                        val episode = episodes.firstOrNull()
+                        if (episode == null) {
+                            appendLine("Episode lookup: FAILED (no episode returned)")
+                            appendLine()
+                            continue
+                        }
+                        appendLine("Sample: ${episode.name}")
+                        val episodeData = jsonInstance.decodeFromString<EpisodeData>(episode.url.substringAfter('#', ""))
+                        val hosters = buildFallbackHosters(episodeData)
+                        appendLine("Enabled servers: ${hosters.size}")
+                        for (hoster in hosters) {
+                            val startedAt = System.nanoTime()
+                            try {
+                                val videos = withTimeoutOrNull(25_000L) { resolveHosterVideos(hoster) }
+                                val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+                                when {
+                                    videos == null -> appendLine("${hoster.hosterName}: TIMEOUT after 25s")
+                                    videos.isEmpty() -> appendLine("${hoster.hosterName}: NO STREAM ($elapsed ms)")
+                                    else -> appendLine("${hoster.hosterName}: OK; ${videos.size} option(s); ${videos.map { it.videoTitle }.take(8).joinToString()} ($elapsed ms)")
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+                                appendLine("${hoster.hosterName}: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)} ($elapsed ms)")
+                            }
+                        }
+                        appendLine()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    appendLine("DIAGNOSTICS ERROR: ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                    mappleLogError("diagnostics: run-failed", e)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Mapple diagnostics")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(Intent.createChooser(send, "Share Mapple diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
+        screen.addPreference(
+            Preference(screen.context).apply {
+                key = "mapple_run_diagnostics"
+                title = "Run diagnostics"
+                summary = "Test a random movie and TV episode across enabled servers, then share the report."
+                setOnPreferenceClickListener {
+                    runDiagnosticsAndShare(screen.context.applicationContext)
+                    true
+                }
+            },
+        )
+
         screen.addListPreference(
             key = PREF_LATEST_KEY,
             title = "Preferred 'Latest' Page",
