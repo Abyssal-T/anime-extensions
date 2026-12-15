@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import eu.kanade.tachiyomi.animeextension.BuildConfig
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -35,7 +36,19 @@ private val diagnosticSequence = java.util.concurrent.atomic.AtomicLong(0)
 private fun writeMappleLog(priority: Int, message: String) {
     val sequence = diagnosticSequence.incrementAndGet()
     val thread = Thread.currentThread().name.take(32)
-    Log.println(priority, "MappleDiag", "#$sequence [$thread] ${diagnosticError(message).take(2500)}")
+    val originalLevel = when (priority) {
+        Log.VERBOSE -> "VERBOSE"
+        Log.DEBUG -> "DEBUG"
+        Log.INFO -> "INFO"
+        Log.WARN -> "WARN"
+        Log.ERROR -> "ERROR"
+        Log.ASSERT -> "ASSERT"
+        else -> "UNKNOWN"
+    }
+    // Android's crash-log export retains Error-priority entries. Promote only Mapple's
+    // diagnostics in debug builds while preserving the real severity in the message.
+    val outputPriority = if (BuildConfig.DEBUG) Log.ERROR else priority
+    Log.println(outputPriority, "MappleDiag", "[$originalLevel] #$sequence [$thread] ${diagnosticError(message).take(2500)}")
 }
 
 internal fun mappleLog(message: String) {
