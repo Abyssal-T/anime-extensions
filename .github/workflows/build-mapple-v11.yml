@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-mapple-v11-${{ github.ref }}
@@ -24,7 +24,7 @@ jobs:
         with:
           ref: mapple-fixes
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Record source revision
         run: |
@@ -51,6 +51,17 @@ jobs:
 
       - name: Apply Mapple formatting
         run: ./gradlew :src:en:mapple:spotlessApply --no-daemon --stacktrace
+
+      - name: Commit formatting to the source branch
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet -- src/en/mapple; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/en/mapple
+            git commit -m "Format Mapple v11 source"
+            git push origin HEAD:mapple-fixes
+          fi
 
       - name: Verify formatting and patch integrity
         run: |
