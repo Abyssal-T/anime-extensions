@@ -400,7 +400,7 @@ abstract class Mapple :
             addPathSegment(mediaType)
             addQueryParameter("api_key", apiKey)
             addQueryParameter("language", "en-US")
-            addQueryParameter("sort_by", "primary_release_date.desc")
+            addQueryParameter("sort_by", if (mediaType == "movie") "primary_release_date.desc" else "first_air_date.desc")
             addQueryParameter("page", page.toString())
             addQueryParameter("vote_count.gte", "50")
             addQueryParameter("primary_release_date.lte", date)
@@ -2937,75 +2937,155 @@ abstract class Mapple :
                 appendLine("Date: ${Date()}")
                 appendLine("Source: Mapple v11")
                 appendLine("Mode: resolver checks only; playback is not tested")
+                appendLine("Catalog: trending page 1, with per-type discover fallback when needed")
                 appendLine()
-                try {
-                    val catalog = getPopularAnime(1).animes
-                    for (mediaType in listOf("movie", "tv")) {
-                        val candidates = catalog.filter { animeUrlRegex.find(it.url)?.groupValues?.get(1) == mediaType }
-                        val title = candidates.randomOrNull()
-                        if (title == null) {
-                            appendLine("$mediaType: no sample found in trending catalog")
-                            appendLine()
-                            continue
-                        }
-                        appendLine("=== ${mediaType.uppercase(Locale.ROOT)}: ${title.title} ===")
-                        val details = getAnimeDetails(title)
-                        val episodes = getEpisodeList(details)
-                        val episode = episodes.firstOrNull()
-                        if (episode == null) {
-                            appendLine("Episode lookup: FAILED (no episode returned)")
-                            appendLine()
-                            continue
-                        }
-                        appendLine("Sample: ${episode.name}")
-                        val episodeData = jsonInstance.decodeFromString<EpisodeData>(episode.url.substringAfter('#', ""))
-                        val hosters = buildFallbackHosters(episodeData)
-                        appendLine("Enabled servers: ${hosters.size}")
-                        val sharedServerOnePreparation = if (hosters.any { !it.internalData.startsWith(EMBED_PREFIX) }) {
-                            try {
-                                val tokens = getPlaybackToken(episodeData, getRequestToken())
-                                ServerOnePreparation(tokens, getSubtitles(episodeData))
-                            } catch (e: Exception) {
-                                appendLine("Server 1 shared preparation: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)}")
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                        for (hoster in hosters) {
-                            val startedAt = System.nanoTime()
-                            try {
-                                val videos = withTimeoutOrNull(25_000L) {
-                                    if (hoster.internalData.startsWith(EMBED_PREFIX)) {
-                                        resolveHosterVideos(hoster)
-                                    } else {
-                                        resolveHosterVideos(
-                                            hoster,
-                                            sharedServerOnePreparation?.subtitles,
-                                            sharedServerOnePreparation?.tokens,
-                                        )
-                                    }
-                                }
-                                val elapsed = (System.nanoTime() - startedAt) / 1_000_000
-                                when {
-                                    videos == null -> appendLine("${hoster.hosterName}: TIMEOUT after 25s")
-                                    videos.isEmpty() -> appendLine("${hoster.hosterName}: NO STREAM ($elapsed ms)")
-                                    else -> appendLine("${hoster.hosterName}: OK; ${videos.size} option(s); ${videos.map { it.videoTitle }.take(8).joinToString()} ($elapsed ms)")
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                val elapsed = (System.nanoTime() - startedAt) / 1_000_000
-                                appendLine("${hoster.hosterName}: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)} ($elapsed ms)")
-                            }
-                        }
-                        appendLine()
-                    }
+
+                val trendingCatalog = try {
+                    getPopularAnime(1).animes
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    appendLine("DIAGNOSTICS ERROR: ${e::class.simpleName}: ${diagnosticError(e.message)}")
-                    mappleLogError("diagnostics: run-failed", e)
+                    appendLine("Trending catalog: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                    emptyList()
+                }
+                appendLine("Trending catalog items: ${trendingCatalog.size}")
+                for (type in listOf("movie", "tv")) {
+                    val trendingMatches = trendingCatalog.filter {
+                        animeUrlRegex.find(it.url)?.groupValues?.get(1) == type
+                    }
+                    val candidates = if (trendingMatches.isNotEmpty()) {
+                        appendLine("${type.uppercase(Locale.ROOT)} catalog source: trending (${trendingMatches.size} matches)")
+                        trendingMatches
+                    } else {
+                        try {
+                            val discovered = client.get(latestUpdatesUrl(1, type)).let { parseMediaPage(it).animes }
+                            val matches = discovered.filter {
+                                animeUrlRegex.find(it.url)?.groupValues?.get(1) == type
+                            }
+                            appendLine("${type.uppercase(Locale.ROOT)} catalog source: discover fallback (${matches.size} matches)")
+                            matches
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            appendLine("${type.uppercase(Locale.ROOT)} discover fallback: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                            emptyList()
+                        }
+                    }
+
+                    val title = candidates.randomOrNull()
+                    if (title == null) {
+                        appendLine("${type.uppercase(Locale.ROOT)}: FAILED — no catalog sample available")
+                        appendLine()
+                        continue
+                    }
+
+                    appendLine("=== ${type.uppercase(Locale.ROOT)}: ${title.title} ===")
+                    appendLine("Catalog URL: ${title.url}")
+                    val details = try {
+                        getAnimeDetails(title)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        appendLine("Details: FAILED ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                        appendLine()
+                        continue
+                    }
+                    appendLine("Details: OK")
+
+                    val episodes = try {
+                        getEpisodeList(details)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        appendLine("Episode lookup: FAILED ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                        appendLine()
+                        continue
+                    }
+                    appendLine("Episodes returned: ${episodes.size}")
+                    val episode = episodes.firstOrNull()
+                    if (episode == null) {
+                        appendLine("Episode lookup: FAILED (no episode returned)")
+                        appendLine()
+                        continue
+                    }
+                    appendLine("Sample: ${episode.name}")
+                    val episodeData = try {
+                        jsonInstance.decodeFromString<EpisodeData>(episode.url.substringAfter('#', ""))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        appendLine("Episode data: FAILED ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                        appendLine()
+                        continue
+                    }
+
+                    val hosters = try {
+                        buildFallbackHosters(episodeData)
+                    } catch (e: Exception) {
+                        appendLine("Server list: FAILED ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                        appendLine()
+                        continue
+                    }
+                    appendLine("Enabled servers found: ${hosters.size}")
+                    if (hosters.isEmpty()) {
+                        appendLine("No servers are enabled in Mapple settings.")
+                        appendLine()
+                        continue
+                    }
+
+                    val needsServerOne = hosters.any { !it.internalData.startsWith(EMBED_PREFIX) }
+                    val sharedPreparation = if (needsServerOne) {
+                        val tokens = try {
+                            getPlaybackToken(episodeData, getRequestToken()).also {
+                                appendLine("Server 1 token preparation: OK")
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            appendLine("Server 1 token preparation: FAILED ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                            null
+                        }
+                        val subtitles = try {
+                            getSubtitles(episodeData).also {
+                                appendLine("Shared subtitles: ${it.size} track(s)")
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            appendLine("Shared subtitles: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)}")
+                            emptyList()
+                        }
+                        ServerOnePreparation(tokens, subtitles)
+                    } else {
+                        appendLine("Server 1 preparation: skipped (only embed servers enabled)")
+                        null
+                    }
+
+                    appendLine("--- Per-server resolver checks (25-second limit each) ---")
+                    for (hoster in hosters) {
+                        val startedAt = System.nanoTime()
+                        try {
+                            val videos = withTimeoutOrNull(25_000L) {
+                                if (hoster.internalData.startsWith(EMBED_PREFIX)) {
+                                    resolveHosterVideos(hoster)
+                                } else {
+                                    resolveHosterVideos(hoster, sharedPreparation?.subtitles, sharedPreparation?.tokens)
+                                }
+                            }
+                            val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+                            when {
+                                videos == null -> appendLine("${hoster.hosterName}: TIMEOUT after 25s")
+                                videos.isEmpty() -> appendLine("${hoster.hosterName}: NO STREAM (${elapsed} ms)")
+                                else -> appendLine("${hoster.hosterName}: OK; ${videos.size} option(s); ${videos.map { it.videoTitle }.take(8).joinToString()} (${elapsed} ms)")
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            val elapsed = (System.nanoTime() - startedAt) / 1_000_000
+                            appendLine("${hoster.hosterName}: ERROR ${e::class.simpleName}: ${diagnosticError(e.message)} (${elapsed} ms)")
+                        }
+                    }
+                    appendLine()
                 }
             }
             withContext(Dispatchers.Main) {
