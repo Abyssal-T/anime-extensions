@@ -1,4 +1,4 @@
-name: Build Mapple v11 (PR 1472)
+name: Build Mapple v11 diagnostics (isolated debug branch)
 
 on:
   push:
